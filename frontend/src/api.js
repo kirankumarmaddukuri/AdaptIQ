@@ -2,9 +2,17 @@ const API_BASE = '/api';
 
 async function request(path, options = {}) {
   const url = `${API_BASE}${path}`;
+  let token = null;
+  try {
+    token = localStorage.getItem('adaptiq_token');
+  } catch {
+    // Ignore storage access errors
+  }
+
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
     ...options,
@@ -20,6 +28,16 @@ async function request(path, options = {}) {
         res = await fetch(`http://localhost:8080${url}`, config);
       } else {
         throw networkErr;
+      }
+    }
+
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      try {
+        localStorage.removeItem('adaptiq_token');
+        localStorage.removeItem('adaptiq_user');
+        window.dispatchEvent(new CustomEvent('adaptiq:unauthorized'));
+      } catch {
+        // Ignore storage errors
       }
     }
 
@@ -65,7 +83,12 @@ export const api = {
   getUser: (userId) =>
     request(`/users/${encodeURIComponent(userId)}`),
 
-  getAllUsers: () => request('/users/all'),
+  switchUserRole: (userId, roleId) =>
+    request(`/users/${encodeURIComponent(userId)}/switch-role`, {
+      method: 'POST',
+      body: JSON.stringify({ roleId }),
+    }),
+
   getSystemInfo: () => request('/system/info'),
 
   // Roles
@@ -90,14 +113,19 @@ export const api = {
     request(`/assessment/result/${encodeURIComponent(quizId)}`),
 
   // Learning Path
-  generateLearningPath: (userId) =>
+  generateLearningPath: (userId, roleId = null) =>
     request('/learning-path/generate', {
       method: 'POST',
-      body: JSON.stringify({ userId }),
+      body: JSON.stringify(roleId ? { userId, roleId } : { userId }),
     }),
 
-  getLearningPath: (userId) =>
-    request(`/learning-path/${encodeURIComponent(userId)}`),
+  getLearningPath: (userId, roleId = null) => {
+    const query = roleId ? `?roleId=${encodeURIComponent(roleId)}` : '';
+    return request(`/learning-path/${encodeURIComponent(userId)}${query}`);
+  },
+
+  getAllLearningPaths: (userId) =>
+    request(`/learning-path/${encodeURIComponent(userId)}/all`),
 
   // Modules
   getModule: (moduleId) =>
@@ -123,6 +151,8 @@ export const api = {
     }),
 
   // Dashboard
-  getDashboard: (userId) =>
-    request(`/dashboard/${encodeURIComponent(userId)}`),
+  getDashboard: (userId, roleId = null) => {
+    const query = roleId ? `?roleId=${encodeURIComponent(roleId)}` : '';
+    return request(`/dashboard/${encodeURIComponent(userId)}${query}`);
+  },
 };

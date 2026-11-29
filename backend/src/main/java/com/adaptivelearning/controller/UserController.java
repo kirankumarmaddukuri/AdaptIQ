@@ -1,12 +1,14 @@
 package com.adaptivelearning.controller;
 
+import com.adaptivelearning.config.AuthInterceptor;
+import com.adaptivelearning.model.Role;
 import com.adaptivelearning.model.User;
 import com.adaptivelearning.repository.DataStore;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -20,26 +22,39 @@ public class UserController {
     }
 
     @GetMapping
-    public ResponseEntity<List<User>> getUsers() {
-        return ResponseEntity.ok(new ArrayList<>(dataStore.getUsers().values()));
+    public ResponseEntity<?> getUsers() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("message", "User directory listing is disabled."));
     }
 
     @GetMapping("/all")
-    public ResponseEntity<List<User>> getAllUsers() {
-        return ResponseEntity.ok(new ArrayList<>(dataStore.getUsers().values()));
+    public ResponseEntity<?> getAllUsers() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("message", "User directory listing is disabled."));
     }
 
     @GetMapping("/profile")
-    public ResponseEntity<User> getProfile(@RequestParam(defaultValue = "user-demo-1") String userId) {
-        User user = dataStore.getUser(userId);
+    public ResponseEntity<?> getProfile(
+            @RequestParam(required = false) String userId,
+            HttpServletRequest request) {
+        String authUserId = (String) request.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        String targetId = (userId != null && !userId.isBlank()) ? userId : authUserId;
+        if (!authUserId.equals(targetId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        User user = dataStore.getUser(targetId);
         if (user == null) {
-            user = dataStore.getUsers().values().iterator().next();
+            return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(user);
     }
 
     @GetMapping("/{userId}")
-    public ResponseEntity<User> getUserById(@PathVariable String userId) {
+    public ResponseEntity<?> getUserById(@PathVariable String userId, HttpServletRequest request) {
+        String authUserId = (String) request.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!authUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
         User user = dataStore.getUser(userId);
         if (user == null) {
             return ResponseEntity.notFound().build();
@@ -48,19 +63,82 @@ public class UserController {
     }
 
     @PutMapping("/profile")
-    public ResponseEntity<User> updateProfile(@RequestBody Map<String, String> payload) {
-        String userId = payload.get("userId");
+    public ResponseEntity<?> updateProfile(
+            @RequestBody Map<String, String> payload,
+            HttpServletRequest request) {
+        String authUserId = (String) request.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        String userId = payload.getOrDefault("userId", authUserId);
+        if (!authUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
         User user = dataStore.getUser(userId);
         if (user == null) {
-            user = new User(userId, payload.get("email"), payload.get("displayName"));
+            return ResponseEntity.notFound().build();
         }
 
-        if (payload.containsKey("roleId")) user.setRoleId(payload.get("roleId"));
-        if (payload.containsKey("roleName")) user.setRoleName(payload.get("roleName"));
-        if (payload.containsKey("displayName")) user.setDisplayName(payload.get("displayName"));
+        if (payload.containsKey("roleId")) {
+            applyRoleSwitch(user, payload.get("roleId"));
+        }
+        if (payload.containsKey("roleName") && !payload.containsKey("roleId")) {
+            user.setRoleName(payload.get("roleName"));
+        }
+        if (payload.containsKey("displayName")) {
+            user.setDisplayName(payload.get("displayName"));
+        }
 
         dataStore.saveUser(user);
         return ResponseEntity.ok(user);
     }
-}
 
+    @PostMapping("/{userId}/switch-role")
+    public ResponseEntity<?> switchRole(
+            @PathVariable String userId,
+            @RequestBody Map<String, String> payload,
+            HttpServletRequest request) {
+        String authUserId = (String) request.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!authUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+
+        String roleId = payload.get("roleId");
+        if (roleId == null || roleId.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "roleId is required."));
+        }
+
+        User user = dataStore.getUser(userId);
+        if (user == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        Role role = dataStore.getRole(roleId);
+        if (role == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Unknown roleId: " + roleId));
+        }
+
+        applyRoleSwitch(user, roleId);
+        dataStore.saveUser(user);
+        return ResponseEntity.ok(user);
+    }
+
+    private void applyRoleSwitch(User user, String roleId) {
+        Role role = dataStore.getRole(roleId);
+        if (role == null) return;
+
+        user.setRoleId(role.getId());
+        user.setRoleName(role.getName());
+
+        User.RoleProgress savedProfile = user.getRoleProfiles() != null
+                ? user.getRoleProfiles().get(role.getId())
+                : null;
+
+        user.getCompetencyLevels().clear();
+        user.getCompetencyScores().clear();
+        if (savedProfile != null) {
+            user.setOverallLevel(savedProfile.getOverallLevel() != null ? savedProfile.getOverallLevel() : "UNASSESSED");
+            user.getCompetencyLevels().putAll(savedProfile.getCompetencyLevels());
+            user.getCompetencyScores().putAll(savedProfile.getCompetencyScores());
+        } else {
+            user.setOverallLevel("UNASSESSED");
+        }
+    }
+}

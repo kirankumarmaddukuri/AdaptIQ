@@ -1,13 +1,17 @@
 package com.adaptivelearning.controller;
 
+import com.adaptivelearning.config.AuthInterceptor;
 import com.adaptivelearning.model.LearningModule;
+import com.adaptivelearning.model.LearningPath;
 import com.adaptivelearning.repository.DataStore;
 import com.adaptivelearning.service.ContentSynthesisService;
 import com.adaptivelearning.service.ProgressService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -25,12 +29,20 @@ public class ModuleController {
     }
 
     @GetMapping
-    public ResponseEntity<Collection<LearningModule>> getAllModules() {
-        return ResponseEntity.ok(dataStore.getAllModules());
+    public ResponseEntity<List<LearningModule>> getAllModules(HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        List<LearningModule> userModules = dataStore.getLearningPathsByUserId(authUserId).stream()
+                .flatMap(lp -> lp.getModules().stream())
+                .toList();
+        return ResponseEntity.ok(userModules);
     }
 
     @GetMapping("/{moduleId}")
-    public ResponseEntity<?> getModule(@PathVariable String moduleId) {
+    public ResponseEntity<?> getModule(@PathVariable String moduleId, HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!userOwnsModule(authUserId, moduleId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
         try {
             LearningModule module = contentSynthesisService.synthesizeModuleContent(moduleId);
             return ResponseEntity.ok(module);
@@ -46,9 +58,16 @@ public class ModuleController {
     @PostMapping("/{moduleId}/complete")
     public ResponseEntity<Map<String, Object>> completeModule(
             @PathVariable String moduleId,
-            @RequestBody Map<String, Object> payload) {
-
-        String userId = (String) payload.getOrDefault("userId", "user-demo-1");
+            @RequestBody Map<String, Object> payload,
+            HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        String userId = (String) payload.getOrDefault("userId", authUserId);
+        if (!authUserId.equals(userId) || !userOwnsModule(authUserId, moduleId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "success", false,
+                    "message", "Access denied."
+            ));
+        }
         int answerIndex = payload.containsKey("exerciseAnswerIndex") && payload.get("exerciseAnswerIndex") != null
                 ? ((Number) payload.get("exerciseAnswerIndex")).intValue()
                 : -1;
@@ -63,5 +82,14 @@ public class ModuleController {
                     "message", e.getMessage()
             ));
         }
+    }
+
+    private boolean userOwnsModule(String userId, String moduleId) {
+        for (LearningPath lp : dataStore.getLearningPathsByUserId(userId)) {
+            if (lp.getModules() != null && lp.getModules().stream().anyMatch(m -> moduleId.equals(m.getId()))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

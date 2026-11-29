@@ -26,8 +26,11 @@ public class AIGatewayService {
     @Value("${gemini.api.key}")
     private String geminiApiKey;
 
-    @Value("${gemini.model:gemini-3.6-flash}")
+    @Value("${gemini.model:gemini-3.1-flash-lite}")
     private String geminiModel;
+
+    private static final int MAX_ATTEMPTS = 3;
+    private static final long INITIAL_BACKOFF_MS = 800L;
 
     @Value("${gemini.api.url:https://generativelanguage.googleapis.com/v1beta/models}")
     private String geminiApiUrl;
@@ -78,21 +81,47 @@ public class AIGatewayService {
                     .build();
 
             logger.info("Calling Gemini API [{}]...", geminiModel);
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+                try {
+                    HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
-            if (response.statusCode() == 200) {
-                JsonNode root = objectMapper.readTree(response.body());
-                JsonNode candidates = root.path("candidates");
-                if (candidates.isArray() && !candidates.isEmpty()) {
-                    JsonNode parts = candidates.get(0).path("content").path("parts");
-                    if (parts.isArray() && !parts.isEmpty()) {
-                        String generatedText = parts.get(0).path("text").asText();
-                        logger.info("Gemini API call succeeded. Generated text length: {}", generatedText.length());
-                        return generatedText;
+                    if (response.statusCode() == 200) {
+                        JsonNode root = objectMapper.readTree(response.body());
+                        JsonNode candidates = root.path("candidates");
+                        if (candidates.isArray() && !candidates.isEmpty()) {
+                            JsonNode parts = candidates.get(0).path("content").path("parts");
+                            if (parts.isArray() && !parts.isEmpty()) {
+                                String generatedText = parts.get(0).path("text").asText();
+                                logger.info("Gemini API call succeeded. Generated text length: {}", generatedText.length());
+                                return generatedText;
+                            }
+                        }
+                        return null;
+                    }
+
+                    boolean retryable = response.statusCode() == 429 || response.statusCode() >= 500;
+                    logger.warn("Gemini API returned status code {} on attempt {}/{}: {}",
+                            response.statusCode(), attempt, MAX_ATTEMPTS, response.body());
+                    if (!retryable || attempt == MAX_ATTEMPTS) {
+                        break;
+                    }
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    logger.error("Gemini API call interrupted: {}", ie.getMessage());
+                    break;
+                } catch (Exception e) {
+                    logger.warn("Gemini API call failed on attempt {}/{}: {}", attempt, MAX_ATTEMPTS, e.getMessage());
+                    if (attempt == MAX_ATTEMPTS) {
+                        break;
                     }
                 }
-            } else {
-                logger.warn("Gemini API returned status code {}: {}", response.statusCode(), response.body());
+
+                try {
+                    Thread.sleep(INITIAL_BACKOFF_MS * (1L << (attempt - 1)));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
         } catch (Exception e) {
             logger.error("Exception occurred while querying Gemini API: {}", e.getMessage());

@@ -4,6 +4,7 @@ import { api } from '../api';
 
 export default function RoleSelection({ currentUser, modelName, onSelectRole, onRequireAuth }) {
   const [roles, setRoles] = useState([]);
+  const [savedPathsByRole, setSavedPathsByRole] = useState({});
   const [loading, setLoading] = useState(true);
   const [selectedRoleId, setSelectedRoleId] = useState(currentUser?.roleId || 'role-frontend-engineer');
 
@@ -11,8 +12,18 @@ export default function RoleSelection({ currentUser, modelName, onSelectRole, on
     async function loadRoles() {
       try {
         setLoading(true);
-        const data = await api.getRoles();
+        const [data, paths] = await Promise.all([
+          api.getRoles(),
+          currentUser?.id ? api.getAllLearningPaths(currentUser.id).catch(() => []) : Promise.resolve([])
+        ]);
         setRoles(data);
+        if (Array.isArray(paths)) {
+          const map = {};
+          paths.forEach((p) => {
+            if (p.roleId) map[p.roleId] = p;
+          });
+          setSavedPathsByRole(map);
+        }
         if (!currentUser?.roleId && data.length > 0) {
           setSelectedRoleId(data[0].id);
         }
@@ -34,7 +45,10 @@ export default function RoleSelection({ currentUser, modelName, onSelectRole, on
   };
 
   const selectedRole = roles.find(r => r.id === selectedRoleId);
-  const attempted = currentUser?.assessmentHistory?.slice().reverse().find(item => item.roleName === selectedRole?.name);
+  const attempted = currentUser?.assessmentHistory?.slice().reverse().find(
+    item => (item.roleId && item.roleId === selectedRole?.id) || item.roleName === selectedRole?.name
+  );
+  const existingPath = selectedRole ? savedPathsByRole[selectedRole.id] : null;
 
   return (
     <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '40px 24px' }}>
@@ -195,24 +209,57 @@ export default function RoleSelection({ currentUser, modelName, onSelectRole, on
             </p>
           </div>
 
-          <button
-            onClick={() => {
-              if (currentUser) {
-                onSelectRole(selectedRole, attempted);
-              } else if (onRequireAuth) {
-                onRequireAuth(selectedRole);
-              }
-            }}
-            className="btn btn-primary"
-            style={{ padding: '14px 28px', fontSize: '1rem' }}
-          >
-            <span>
-              {currentUser
-                ? (attempted ? 'Review Attempt' : 'Start Baseline Diagnostic Quiz')
-                : 'Sign In to Start Assessment'}
-            </span>
-            <ArrowRight size={20} />
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+            {currentUser ? (
+              attempted ? (
+                <>
+                  {existingPath && (
+                    <button
+                      onClick={() => onSelectRole(selectedRole, attempted, 'resume')}
+                      className="btn btn-primary"
+                      style={{ padding: '14px 24px', fontSize: '0.98rem' }}
+                    >
+                      <span>Resume Curriculum ({existingPath.progressPercentage || 0}%)</span>
+                      <ArrowRight size={18} />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onSelectRole(selectedRole, attempted, 'review')}
+                    className={`btn ${existingPath ? 'btn-secondary' : 'btn-primary'}`}
+                    style={{ padding: '14px 22px', fontSize: '0.95rem' }}
+                  >
+                    <span>Review Attempt</span>
+                    <ArrowRight size={18} />
+                  </button>
+                  <button
+                    onClick={() => onSelectRole(selectedRole, null, 'retake')}
+                    className="btn btn-secondary"
+                    style={{ padding: '14px 18px', fontSize: '0.9rem' }}
+                  >
+                    Retake Quiz
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => onSelectRole(selectedRole)}
+                  className="btn btn-primary"
+                  style={{ padding: '14px 28px', fontSize: '1rem' }}
+                >
+                  <span>Start Baseline Diagnostic Quiz</span>
+                  <ArrowRight size={20} />
+                </button>
+              )
+            ) : (
+              <button
+                onClick={() => onRequireAuth && onRequireAuth(selectedRole)}
+                className="btn btn-primary"
+                style={{ padding: '14px 28px', fontSize: '1rem' }}
+              >
+                <span>Sign In to Start Assessment</span>
+                <ArrowRight size={20} />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

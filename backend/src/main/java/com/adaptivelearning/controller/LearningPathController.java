@@ -1,10 +1,14 @@
 package com.adaptivelearning.controller;
 
+import com.adaptivelearning.config.AuthInterceptor;
 import com.adaptivelearning.model.LearningPath;
 import com.adaptivelearning.service.CurriculumService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -18,22 +22,55 @@ public class LearningPathController {
     }
 
     @PostMapping("/generate")
-    public ResponseEntity<LearningPath> generatePath(@RequestBody Map<String, String> request) {
-        String userId = request.getOrDefault("userId", "user-demo-1");
-        LearningPath path = curriculumService.generatePersonalizedPath(userId);
+    public ResponseEntity<?> generatePath(
+            @RequestBody Map<String, String> request,
+            HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        String userId = request.getOrDefault("userId", authUserId);
+        if (!authUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        String roleId = request.get("roleId");
+        LearningPath path = curriculumService.generatePersonalizedPath(userId, roleId);
         return ResponseEntity.ok(path);
     }
 
     @GetMapping({"", "/"})
-    public ResponseEntity<LearningPath> getDefaultPath(@RequestParam(defaultValue = "user-demo-1") String userId) {
-        LearningPath path = curriculumService.getPathForUser(userId);
+    public ResponseEntity<?> getDefaultPath(
+            @RequestParam(required = false) String userId,
+            @RequestParam(required = false) String roleId,
+            HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        String targetId = (userId != null && !userId.isBlank()) ? userId : authUserId;
+        if (!authUserId.equals(targetId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        LearningPath path = curriculumService.getPathForUser(targetId, roleId);
         return ResponseEntity.ok(path);
     }
 
     @GetMapping("/{userId}")
-    public ResponseEntity<LearningPath> getPath(@PathVariable String userId) {
-        LearningPath path = curriculumService.getPathForUser(userId);
+    public ResponseEntity<?> getPath(
+            @PathVariable String userId,
+            @RequestParam(required = false) String roleId,
+            HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!authUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        LearningPath path = curriculumService.getPathForUser(userId, roleId);
         return ResponseEntity.ok(path);
     }
-}
 
+    @GetMapping("/{userId}/all")
+    public ResponseEntity<?> getAllPaths(
+            @PathVariable String userId,
+            HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!authUserId.equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        List<LearningPath> paths = curriculumService.getAllPathsForUser(userId);
+        return ResponseEntity.ok(paths);
+    }
+}

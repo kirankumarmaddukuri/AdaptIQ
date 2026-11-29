@@ -114,6 +114,24 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [currentUser]);
 
+  // Redirect to sign in if backend returns 401 for an expired/missing token
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setCurrentUser(null);
+      setActiveRole(null);
+      setLastQuizResult(null);
+      setActiveModuleId(null);
+      setAuthNotice('Your session has expired. Please sign in to continue.');
+      setLoginInitialMode('login');
+      window.history.replaceState({ tab: 'login' }, '', '/login');
+      setCurrentPath('/login');
+      setActiveTab('login');
+    };
+
+    window.addEventListener('adaptiq:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('adaptiq:unauthorized', onUnauthorized);
+  }, []);
+
   // Central navigation handler that updates tab, pushes URL history, and guards protected tabs
   const handleNavigate = (tab, explicitPath = null, replace = false, notice = '', roleId = '') => {
     const protectedTabs = ['dashboard', 'learning-path', 'quiz', 'result', 'module'];
@@ -177,6 +195,7 @@ export default function App() {
     setAuthNotice('');
     try {
       localStorage.removeItem('adaptiq_user');
+      localStorage.removeItem('adaptiq_token');
     } catch {}
     handleNavigate('landing', '/', false);
   };
@@ -186,6 +205,9 @@ export default function App() {
     setAuthNotice('');
     try {
       localStorage.setItem('adaptiq_user', JSON.stringify(user));
+      if (user?.authToken) {
+        localStorage.setItem('adaptiq_token', user.authToken);
+      }
     } catch {}
 
     if (user.overallLevel === 'UNASSESSED') {
@@ -195,7 +217,25 @@ export default function App() {
     }
   };
 
-  const handleSelectRole = (role, existingAttempt = null) => {
+  const handleSwitchRole = async (roleId, targetTab = null) => {
+    if (!currentUser?.id || !roleId) return null;
+    try {
+      const updated = await api.switchUserRole(currentUser.id, roleId);
+      setCurrentUser(updated);
+      try {
+        localStorage.setItem('adaptiq_user', JSON.stringify(updated));
+      } catch {}
+      if (targetTab) {
+        handleNavigate(targetTab);
+      }
+      return updated;
+    } catch (err) {
+      console.error('Failed to switch role:', err);
+      return null;
+    }
+  };
+
+  const handleSelectRole = (role, existingAttempt = null, action = null) => {
     if (!currentUser) {
       handleNavigate(
         'register',
@@ -208,8 +248,15 @@ export default function App() {
     }
 
     setActiveRole(role);
-    if (existingAttempt) {
-      setLastQuizResult(existingAttempt);
+    if (action === 'resume') {
+      handleSwitchRole(role.id, 'learning-path');
+      return;
+    }
+    if (existingAttempt && action !== 'retake') {
+      setLastQuizResult({
+        ...existingAttempt,
+        roleId: existingAttempt.roleId || role.id
+      });
       handleNavigate('result', '/result');
     } else {
       handleNavigate('quiz', '/quiz');
@@ -387,6 +434,7 @@ export default function App() {
               result={lastQuizResult || {
                 overallScorePercentage: 75,
                 overallLevel: 'INTERMEDIATE',
+                roleId: currentUser?.roleId || 'role-frontend-engineer',
                 roleName: currentUser?.roleName || 'Frontend Architect',
                 correctAnswers: 4,
                 totalQuestions: 6,
@@ -396,6 +444,7 @@ export default function App() {
               currentUser={currentUser}
               modelName={systemInfo.geminiModel}
               onPathGenerated={handlePathGenerated}
+              onOpenExistingPath={(roleId) => handleSwitchRole(roleId, 'learning-path')}
             />
           )}
 
@@ -403,6 +452,7 @@ export default function App() {
             <LearningPath
               currentUser={currentUser}
               onOpenModule={handleOpenModule}
+              onSwitchRole={handleSwitchRole}
             />
           )}
 
@@ -422,6 +472,7 @@ export default function App() {
               onNavigate={(tab) => handleNavigate(tab)}
               onTriggerCheckpoint={(comp) => setCheckpointCompetency(comp)}
               onOpenModule={handleOpenModule}
+              onSwitchRole={handleSwitchRole}
             />
           )}
 

@@ -3,15 +3,16 @@ import { Award, Flame, CheckCircle, Clock, ArrowRight, Play, RefreshCw, Sparkles
 import RadarChart from '../components/RadarChart';
 import { api } from '../api';
 
-export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint, onOpenModule }) {
+export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint, onOpenModule, onSwitchRole }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [switchingRole, setSwitchingRole] = useState(false);
 
   useEffect(() => {
     async function loadDashboard() {
       try {
         setLoading(true);
-        const data = await api.getDashboard(currentUser?.id || 'user-demo-1');
+        const data = await api.getDashboard(currentUser?.id || 'user-demo-1', currentUser?.roleId);
         setStats(data);
       } catch (err) {
         console.error('Failed to load dashboard:', err);
@@ -21,6 +22,16 @@ export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint
     }
     loadDashboard();
   }, [currentUser]);
+
+  const handleTrackSwitch = async (roleId, targetTab = null) => {
+    if (!roleId || !onSwitchRole) return;
+    setSwitchingRole(true);
+    try {
+      await onSwitchRole(roleId, targetTab);
+    } finally {
+      setSwitchingRole(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -75,8 +86,35 @@ export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint
           </p>
         </div>
 
-        {/* Quick Action Button */}
-        <div>
+        {/* Quick Action & Track Switcher */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '12px' }}>
+          {stats?.roleTracks?.length > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Active Track:</span>
+              <select
+                value={stats?.roleId || ''}
+                disabled={switchingRole}
+                onChange={(e) => handleTrackSwitch(e.target.value)}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: '#1a1524',
+                  color: '#fff',
+                  border: '1px solid var(--border-glow)',
+                  fontSize: '0.85rem',
+                  colorScheme: 'dark',
+                  cursor: 'pointer'
+                }}
+              >
+                {stats.roleTracks.map((track) => (
+                  <option key={track.roleId} value={track.roleId}>
+                    {track.roleName} ({track.overallLevel || 'UNASSESSED'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {stats?.overallLevel === 'UNASSESSED' ? (
             <button
               onClick={() => onNavigate('roles')}
@@ -94,7 +132,7 @@ export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint
               style={{ padding: '14px 28px', fontSize: '1rem' }}
             >
               <BookOpen size={18} />
-              <span>Continue Learning Path</span>
+              <span>{stats?.hasLearningPath ? 'Continue Learning Path' : 'Generate Learning Path'}</span>
               <ArrowRight size={18} />
             </button>
           )}
@@ -145,20 +183,69 @@ export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint
 
       {stats?.assessmentHistory?.length > 0 && (
         <div className="glass-panel" style={{ padding: '28px', borderRadius: 'var(--radius-lg)', marginBottom: '32px' }}>
-          <h3 style={{ fontSize: '1.2rem', color: '#fff', marginBottom: '16px' }}>Assessment History</h3>
+          <h3 style={{ fontSize: '1.2rem', color: '#fff', marginBottom: '16px' }}>Assessment History & Saved Tracks</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {stats.assessmentHistory.slice().reverse().map((item, index) => (
-              <div key={`${item.quizId}-${index}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 14px', border: '1px solid var(--border-subtle)', borderRadius: '10px' }}>
-                <div>
-                  <div style={{ color: '#fff', fontWeight: 600 }}>{item.roleName}</div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>Assessment track</div>
+            {stats.assessmentHistory.slice().reverse().map((item, index) => {
+              const matchedTrack = stats.roleTracks?.find(
+                t => (item.roleId && t.roleId === item.roleId) || t.roleName === item.roleName
+              );
+              const targetRoleId = item.roleId || matchedTrack?.roleId;
+              const isActiveTrack = targetRoleId && stats.roleId === targetRoleId;
+
+              return (
+                <div key={`${item.quizId}-${index}`} style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  padding: '12px 14px',
+                  border: isActiveTrack ? '1px solid var(--border-glow)' : '1px solid var(--border-subtle)',
+                  background: isActiveTrack ? 'rgba(168, 85, 247, 0.08)' : 'transparent',
+                  borderRadius: '10px'
+                }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ color: '#fff', fontWeight: 600 }}>{item.roleName}</span>
+                      {isActiveTrack && (
+                        <span className="badge" style={{ background: 'rgba(168, 85, 247, 0.2)', color: '#c4b5fd', fontSize: '0.65rem' }}>
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                      {matchedTrack?.hasLearningPath
+                        ? `Curriculum: ${matchedTrack.completedModules}/${matchedTrack.totalModules} modules (${matchedTrack.progressPercentage}%)`
+                        : 'Assessment track'}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <strong style={{ color: '#fff' }}>{item.overallScore}%</strong>
+                    <span className={`badge badge-${item.resultLevel?.toLowerCase()}`}>{item.resultLevel}</span>
+                    {targetRoleId && !isActiveTrack && onSwitchRole && (
+                      <button
+                        onClick={() => handleTrackSwitch(targetRoleId)}
+                        disabled={switchingRole}
+                        className="btn btn-secondary"
+                        style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                      >
+                        Switch Track
+                      </button>
+                    )}
+                    {targetRoleId && onSwitchRole && (
+                      <button
+                        onClick={() => handleTrackSwitch(targetRoleId, 'learning-path')}
+                        disabled={switchingRole}
+                        className="btn btn-secondary"
+                        style={{ padding: '5px 10px', fontSize: '0.75rem', borderColor: 'rgba(168, 85, 247, 0.4)', color: '#c4b5fd' }}
+                      >
+                        {matchedTrack?.hasLearningPath ? 'Open Curriculum' : 'Start Curriculum'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <strong style={{ color: '#fff' }}>{item.overallScore}%</strong>
-                  <span className={`badge badge-${item.resultLevel?.toLowerCase()}`}>{item.resultLevel}</span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

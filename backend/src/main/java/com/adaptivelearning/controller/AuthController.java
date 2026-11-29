@@ -2,6 +2,7 @@ package com.adaptivelearning.controller;
 
 import com.adaptivelearning.model.User;
 import com.adaptivelearning.repository.DataStore;
+import com.adaptivelearning.service.AuthTokenService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,9 +15,11 @@ import java.util.UUID;
 public class AuthController {
 
     private final DataStore dataStore;
+    private final AuthTokenService authTokenService;
 
-    public AuthController(DataStore dataStore) {
+    public AuthController(DataStore dataStore, AuthTokenService authTokenService) {
         this.dataStore = dataStore;
+        this.authTokenService = authTokenService;
     }
 
     @PostMapping("/verify")
@@ -31,6 +34,7 @@ public class AuthController {
             dataStore.saveUser(user);
         }
 
+        user.setAuthToken(authTokenService.issueToken(user.getId()));
         return ResponseEntity.ok(user);
     }
 
@@ -48,16 +52,17 @@ public class AuthController {
             return ResponseEntity.badRequest().body(Map.of("message", "Please select a valid role."));
         }
 
-        User user = dataStore.getUserByEmail(email);
-        if (user == null) {
-            user = new User("user-" + UUID.randomUUID().toString().substring(0, 8), email, displayName);
-        } else {
-            user.setDisplayName(displayName);
+        User existing = dataStore.getUserByEmail(email);
+        if (existing != null) {
+            return ResponseEntity.status(409).body(Map.of("message", "An account with this email already exists. Please sign in instead."));
         }
+
+        User user = new User("user-" + UUID.randomUUID().toString().substring(0, 8), email.trim(), displayName.trim());
         user.setRoleId(roleId);
         user.setRoleName(dataStore.getRole(roleId).getName());
         dataStore.saveUser(user);
         dataStore.setPassword(user.getId(), password);
+        user.setAuthToken(authTokenService.issueToken(user.getId()));
         return ResponseEntity.ok(user);
     }
 
@@ -67,6 +72,7 @@ public class AuthController {
         if (user == null || !dataStore.passwordMatches(user.getId(), request.get("password"))) {
             return ResponseEntity.status(401).body(Map.of("message", "Invalid email or password."));
         }
+        user.setAuthToken(authTokenService.issueToken(user.getId()));
         return ResponseEntity.ok(user);
     }
 }

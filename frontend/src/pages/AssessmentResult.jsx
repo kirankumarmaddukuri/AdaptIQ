@@ -1,14 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Award, CheckCircle2, XCircle, ArrowRight, Sparkles, BookOpen, Brain, ChevronDown, ChevronUp } from 'lucide-react';
 import RadarChart from '../components/RadarChart';
 import { api } from '../api';
 
-export default function AssessmentResult({ result, currentUser, modelName, onPathGenerated }) {
+export default function AssessmentResult({ result, currentUser, modelName, onPathGenerated, onOpenExistingPath }) {
   const [generatingPath, setGeneratingPath] = useState(false);
   const [showReviews, setShowReviews] = useState(false);
+  const [existingPath, setExistingPath] = useState(null);
 
-  const getLevelColor = (level) => {
-    switch (level?.toUpperCase()) {
+  const scorePct = result.overallScorePercentage ?? result.overallScore ?? 0;
+  const level = result.overallLevel ?? result.resultLevel ?? 'NOVICE';
+
+  useEffect(() => {
+    const userId = currentUser?.id || result?.userId;
+    if (!userId) return;
+    api.getAllLearningPaths(userId)
+      .then((paths) => {
+        if (!Array.isArray(paths)) return;
+        const match = paths.find(
+          (p) => (result.roleId && p.roleId === result.roleId) || p.roleName === result.roleName
+        );
+        setExistingPath(match || null);
+      })
+      .catch(() => setExistingPath(null));
+  }, [currentUser, result]);
+
+  const getLevelColor = (lvl) => {
+    switch (lvl?.toUpperCase()) {
       case 'EXPERT': return '#34d399';
       case 'INTERMEDIATE': return '#a855f7';
       default: return '#fbbf24';
@@ -18,7 +36,7 @@ export default function AssessmentResult({ result, currentUser, modelName, onPat
   const handleGeneratePath = async () => {
     try {
       setGeneratingPath(true);
-      const path = await api.generateLearningPath(currentUser?.id || result.userId);
+      const path = await api.generateLearningPath(currentUser?.id || result.userId, result.roleId);
       onPathGenerated(path);
     } catch (err) {
       console.error('Failed to generate learning path:', err);
@@ -27,7 +45,7 @@ export default function AssessmentResult({ result, currentUser, modelName, onPat
     }
   };
 
-  const levelColor = getLevelColor(result.overallLevel);
+  const levelColor = getLevelColor(level);
 
   return (
     <div style={{ maxWidth: '1000px', margin: '0 auto', padding: '40px 20px' }}>
@@ -37,7 +55,7 @@ export default function AssessmentResult({ result, currentUser, modelName, onPat
           Diagnostic Assessment Complete
         </span>
         <h1 style={{ fontSize: '2.4rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: '10px' }}>
-          Baseline Skill Categorization: <span style={{ color: levelColor }}>{result.overallLevel}</span>
+          Baseline Skill Categorization: <span style={{ color: levelColor }}>{level}</span>
         </h1>
         <p style={{ fontSize: '1rem', color: 'var(--text-secondary)' }}>
           Assessed for the role of <strong>{result.roleName}</strong>
@@ -70,12 +88,12 @@ export default function AssessmentResult({ result, currentUser, modelName, onPat
             boxShadow: `0 0 25px ${levelColor}40`
           }}>
             <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#fff' }}>
-              {result.overallScorePercentage}%
+              {scorePct}%
             </span>
           </div>
 
           <div style={{ fontSize: '1.4rem', fontWeight: 800, color: levelColor, marginBottom: '6px' }}>
-            {result.overallLevel} Level
+            {level} Level
           </div>
           <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
             {result.correctAnswers} of {result.totalQuestions} questions correct
@@ -150,21 +168,42 @@ export default function AssessmentResult({ result, currentUser, modelName, onPat
           <BookOpen size={28} color="#fff" />
         </div>
         <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fff', marginBottom: '8px' }}>
-          Stage B: Generate Personalized Adaptive Curriculum
+          {existingPath ? 'Saved Adaptive Curriculum Available' : 'Stage B: Generate Personalized Adaptive Curriculum'}
         </h2>
         <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', maxWidth: '600px', margin: '0 auto 24px' }}>
-          {modelName || 'The configured AI model'} will now synthesize a custom micro-learning roadmap, prioritizing modules on competencies where your baseline identified growth opportunities.
+          {existingPath
+            ? `You already have a ${result.roleName} roadmap (${existingPath.completedModules}/${existingPath.totalModules} modules completed). Resume where you left off or regenerate a fresh path.`
+            : `${modelName || 'The configured AI model'} will now synthesize a custom micro-learning roadmap, prioritizing modules on competencies where your baseline identified growth opportunities.`}
         </p>
-        <button
-          onClick={handleGeneratePath}
-          disabled={generatingPath}
-          className="btn btn-primary"
-          style={{ padding: '14px 32px', fontSize: '1.05rem' }}
-        >
-          <Sparkles size={20} />
-          <span>{generatingPath ? `${modelName || 'AI'} Synthesizing Roadmap...` : 'Generate My Adaptive Learning Path'}</span>
-          <ArrowRight size={20} />
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          {existingPath && onOpenExistingPath && (
+            <button
+              onClick={() => onOpenExistingPath(existingPath.roleId)}
+              className="btn btn-primary"
+              style={{ padding: '14px 28px', fontSize: '1.05rem' }}
+            >
+              <BookOpen size={20} />
+              <span>Resume Saved Learning Path</span>
+              <ArrowRight size={20} />
+            </button>
+          )}
+          <button
+            onClick={handleGeneratePath}
+            disabled={generatingPath}
+            className={`btn ${existingPath ? 'btn-secondary' : 'btn-primary'}`}
+            style={{ padding: '14px 28px', fontSize: existingPath ? '0.95rem' : '1.05rem' }}
+          >
+            <Sparkles size={20} />
+            <span>
+              {generatingPath
+                ? `${modelName || 'AI'} Synthesizing Roadmap...`
+                : existingPath
+                ? 'Regenerate Curriculum'
+                : 'Generate My Adaptive Learning Path'}
+            </span>
+            <ArrowRight size={20} />
+          </button>
+        </div>
       </div>
 
       {/* Expandable Question Reviews */}

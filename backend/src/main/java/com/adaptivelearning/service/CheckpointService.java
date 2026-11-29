@@ -106,6 +106,16 @@ public class CheckpointService {
             } else if (avgScore >= 45) {
                 user.setOverallLevel("INTERMEDIATE");
             }
+
+            if (user.getRoleId() != null) {
+                user.getRoleProfiles().put(user.getRoleId(), new User.RoleProgress(
+                        user.getRoleId(),
+                        user.getRoleName(),
+                        user.getOverallLevel(),
+                        user.getCompetencyLevels(),
+                        user.getCompetencyScores()
+                ));
+            }
             dataStore.saveUser(user);
         }
 

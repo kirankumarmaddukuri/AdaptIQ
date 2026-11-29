@@ -27,14 +27,50 @@ public class CurriculumService {
     }
 
     public LearningPath generatePersonalizedPath(String userId) {
+        return generatePersonalizedPath(userId, null);
+    }
+
+    public LearningPath generatePersonalizedPath(String userId, String requestedRoleId) {
         User user = dataStore.getUser(userId);
         if (user == null) {
             user = dataStore.getUsers().values().iterator().next();
         }
 
-        Role role = dataStore.getRole(user.getRoleId());
+        String targetRoleId = (requestedRoleId != null && !requestedRoleId.isBlank())
+                ? requestedRoleId
+                : user.getRoleId();
+
+        Role role = targetRoleId != null ? dataStore.getRole(targetRoleId) : null;
         if (role == null) {
             role = dataStore.getRoles().values().iterator().next();
+        }
+
+        // Resolve role-specific level & scores so multi-role switching never bleeds across roles
+        User.RoleProgress roleProfile = user.getRoleProfiles() != null
+                ? user.getRoleProfiles().get(role.getId())
+                : null;
+        String overallLevel = roleProfile != null && roleProfile.getOverallLevel() != null
+                ? roleProfile.getOverallLevel()
+                : (Objects.equals(role.getId(), user.getRoleId()) && user.getOverallLevel() != null
+                        ? user.getOverallLevel()
+                        : "NOVICE");
+        Map<String, String> compLevels = roleProfile != null
+                ? roleProfile.getCompetencyLevels()
+                : (Objects.equals(role.getId(), user.getRoleId()) ? user.getCompetencyLevels() : Map.of());
+        Map<String, Integer> compScores = roleProfile != null
+                ? roleProfile.getCompetencyScores()
+                : (Objects.equals(role.getId(), user.getRoleId()) ? user.getCompetencyScores() : Map.of());
+
+        // Keep active role aligned with the generated curriculum
+        if (!Objects.equals(user.getRoleId(), role.getId())) {
+            user.setRoleId(role.getId());
+            user.setRoleName(role.getName());
+            user.setOverallLevel(overallLevel);
+            user.getCompetencyLevels().clear();
+            user.getCompetencyLevels().putAll(compLevels);
+            user.getCompetencyScores().clear();
+            user.getCompetencyScores().putAll(compScores);
+            dataStore.saveUser(user);
         }
 
         String pathId = "path-" + UUID.randomUUID().toString().substring(0, 8);
@@ -43,18 +79,18 @@ public class CurriculumService {
         path.setUserId(user.getId());
         path.setRoleId(role.getId());
         path.setRoleName(role.getName());
-        path.setLearnerOverallLevel(user.getOverallLevel() != null ? user.getOverallLevel() : "NOVICE");
+        path.setLearnerOverallLevel(overallLevel);
 
         List<LearningModule> modules = null;
 
         try {
-            modules = generateModulesWithAI(role, user);
+            modules = generateModulesWithAI(role, overallLevel, compLevels, compScores);
         } catch (Exception e) {
             logger.warn("AI curriculum generation failed: {}. Generating adaptive fallback path.", e.getMessage());
         }
 
         if (modules == null || modules.isEmpty()) {
-            modules = generateFallbackModules(role, user);
+            modules = generateFallbackModules(role, overallLevel);
         }
 
         // Configure progression locks and orders
@@ -81,10 +117,14 @@ public class CurriculumService {
         return path;
     }
 
-    private List<LearningModule> generateModulesWithAI(Role role, User user) {
-        String levelsStr = user.getCompetencyLevels().toString();
-        String scoresStr = user.getCompetencyScores().toString();
-        String targetLevel = resolveModuleLevel(user.getOverallLevel(), null);
+    private List<LearningModule> generateModulesWithAI(
+            Role role,
+            String overallLevel,
+            Map<String, String> compLevels,
+            Map<String, Integer> compScores) {
+        String levelsStr = compLevels != null ? compLevels.toString() : "{}";
+        String scoresStr = compScores != null ? compScores.toString() : "{}";
+        String targetLevel = resolveModuleLevel(overallLevel, null);
 
         String prompt = String.format("""
             You are a Lead Curriculum Architect at a top tech company.
@@ -128,8 +168,7 @@ public class CurriculumService {
             try {
                 List<LearningModule> list = objectMapper.readValue(json, new TypeReference<List<LearningModule>>() {});
                 if (list != null && !list.isEmpty()) {
-                    for (int i = 0; i < list.size(); i++) {
-                        LearningModule m = list.get(i);
+                    for (LearningModule m : list) {
                         m.setId("mod-" + UUID.randomUUID().toString().substring(0, 8));
                         m.setLevel(targetLevel);
                     }
@@ -142,13 +181,12 @@ public class CurriculumService {
         return null;
     }
 
-    private List<LearningModule> generateFallbackModules(Role role, User user) {
+    private List<LearningModule> generateFallbackModules(Role role, String overallLevel) {
         List<LearningModule> modules = new ArrayList<>();
         List<String> comps = role.getCompetencies();
 
-        String targetLevel = resolveModuleLevel(user.getOverallLevel(), null);
+        String targetLevel = resolveModuleLevel(overallLevel, null);
 
-        int id = 1;
         for (String comp : comps) {
             LearningModule m = new LearningModule();
             m.setId("mod-" + UUID.randomUUID().toString().substring(0, 8));
@@ -174,7 +212,7 @@ public class CurriculumService {
                 ));
             } else if (comp.contains("React")) {
                 m.setTitle("React Component Performance & State Synchronization");
-                m.setDescription("Deep dive into React 18 reconciliation, hooks dependency hygiene, and optimal state lifecycles.");
+                m.setDescription("Deep dive into React reconciliation, hooks dependency hygiene, and optimal state lifecycles.");
                 m.setLearningObjectives(List.of(
                         "Prevent unnecessary re-renders with strategic memoization",
                         "Implement custom reducer hooks for predictable state machines",
@@ -187,6 +225,38 @@ public class CurriculumService {
                         "Identify and optimize Largest Contentful Paint critical paths",
                         "Eliminate Cumulative Layout Shift through aspect-ratio bounding boxes",
                         "Profile and fix Interaction to Next Paint long tasks"
+                ));
+            } else if (comp.contains("SQL") || comp.contains("Data Modeling")) {
+                m.setTitle("Relational & Dimensional Data Modeling with SQL");
+                m.setDescription("Design normalized schemas, star schemas, window-function analytics, and index-backed query plans.");
+                m.setLearningObjectives(List.of(
+                        "Separate fact and dimension tables for analytical workloads",
+                        "Write window functions for ranking and rolling aggregations",
+                        "Analyze execution plans and select effective composite indexes"
+                ));
+            } else if (comp.contains("ETL") || comp.contains("Data Pipelines")) {
+                m.setTitle("Idempotent ETL & Resilient Data Pipeline Orchestration");
+                m.setDescription("Build reliable incremental batch and streaming pipelines with validation checks, retries, and backfills.");
+                m.setLearningObjectives(List.of(
+                        "Implement idempotent upserts with stable business keys",
+                        "Handle late-arriving records and dead-letter queues safely",
+                        "Automate schema and row-count quality gates across stages"
+                ));
+            } else if (comp.contains("Snowflake") || comp.contains("Cloud Data Warehousing")) {
+                m.setTitle("Snowflake Architecture, Virtual Warehouses & Cost Control");
+                m.setDescription("Configure compute/storage separation, staged data loading, clustering keys, and resource monitors.");
+                m.setLearningObjectives(List.of(
+                        "Right-size virtual warehouses and isolate BI vs ETL workloads",
+                        "Load semi-structured and columnar data cleanly via stages",
+                        "Use clustering, time travel, and resource monitors effectively"
+                ));
+            } else if (comp.contains("Power BI") || comp.contains("Analytics")) {
+                m.setTitle("Power BI Semantic Models & DAX Evaluation Context");
+                m.setDescription("Build performant star-schema semantic models, accurate DAX measures, and row-level security policies.");
+                m.setLearningObjectives(List.of(
+                        "Reason clearly about filter context vs row context in DAX",
+                        "Avoid bidirectional relationship pitfalls in star schemas",
+                        "Configure incremental refresh and row-level security roles"
                 ));
             } else if (comp.contains("Cloud") || comp.contains("Microservices")) {
                 m.setTitle("Resilient Microservices Architecture & Fault Tolerance");
@@ -228,19 +298,32 @@ public class CurriculumService {
         return "UNASSESSED";
     }
 
-    private int levelRank(String level) {
-        return "EXPERT".equals(level) ? 3 : "INTERMEDIATE".equals(level) ? 2 : 1;
+    public LearningPath getPathForUser(String userId) {
+        return getPathForUser(userId, null);
     }
 
-    public LearningPath getPathForUser(String userId) {
-        LearningPath path = dataStore.getLearningPathByUserId(userId);
+    public LearningPath getPathForUser(String userId, String requestedRoleId) {
+        User user = dataStore.getUser(userId);
+        String targetRoleId = (requestedRoleId != null && !requestedRoleId.isBlank())
+                ? requestedRoleId
+                : (user != null ? user.getRoleId() : null);
+
+        LearningPath path = targetRoleId != null
+                ? dataStore.getLearningPathByUserIdAndRole(userId, targetRoleId)
+                : dataStore.getLearningPathByUserId(userId);
+
         if (path == null) {
-            path = generatePersonalizedPath(userId);
+            path = generatePersonalizedPath(userId, targetRoleId);
         } else {
-            // Align all uncompleted modules with the learner's assessed level
-            User user = dataStore.getUser(userId);
-            String targetLevel = (user != null && user.getOverallLevel() != null && !"UNASSESSED".equalsIgnoreCase(user.getOverallLevel()))
-                    ? user.getOverallLevel()
+            // Align uncompleted modules with this specific role's assessed level
+            User.RoleProgress roleProfile = (user != null && user.getRoleProfiles() != null && targetRoleId != null)
+                    ? user.getRoleProfiles().get(targetRoleId)
+                    : null;
+            String roleLevel = roleProfile != null && roleProfile.getOverallLevel() != null
+                    ? roleProfile.getOverallLevel()
+                    : path.getLearnerOverallLevel();
+            String targetLevel = (roleLevel != null && !"UNASSESSED".equalsIgnoreCase(roleLevel))
+                    ? roleLevel
                     : "NOVICE";
             boolean modified = false;
             for (LearningModule m : path.getModules()) {
@@ -256,5 +339,9 @@ public class CurriculumService {
             }
         }
         return path;
+    }
+
+    public List<LearningPath> getAllPathsForUser(String userId) {
+        return dataStore.getLearningPathsByUserId(userId);
     }
 }

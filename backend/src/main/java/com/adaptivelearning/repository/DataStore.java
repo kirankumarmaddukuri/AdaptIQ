@@ -3,6 +3,7 @@ package com.adaptivelearning.repository;
 import com.adaptivelearning.model.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
@@ -32,6 +33,7 @@ public class DataStore {
     private final Map<String, LearningModule> modules = new ConcurrentHashMap<>();
     private final Map<String, List<ProgressRecord>> userProgress = new ConcurrentHashMap<>();
     private final Map<String, String> passwordsByUserId = new ConcurrentHashMap<>();
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     public DataStore(UserRepository userRepository,
                      RoleRepository roleRepository,
@@ -62,6 +64,7 @@ public class DataStore {
         try {
             logger.info("Synchronizing data with MongoDB Atlas...");
             userRepository.findAll().forEach(u -> {
+                backfillRoleProfiles(u);
                 users.put(u.getId(), u);
                 if (u.getPassword() != null) {
                     passwordsByUserId.put(u.getId(), u.getPassword());
@@ -100,7 +103,8 @@ public class DataStore {
     private void seedDemoUser() {
         try {
             User demoUser = new User("user-demo-1", "demo@adaptiq.io", "Alex Chen");
-            demoUser.setPassword("demo1234");
+            String hashedDemoPwd = passwordEncoder.encode("demo1234");
+            demoUser.setPassword(hashedDemoPwd);
             demoUser.setRoleId("role-frontend-engineer");
             demoUser.setRoleName("Frontend Architect");
             demoUser.setOverallLevel("INTERMEDIATE");
@@ -116,8 +120,15 @@ public class DataStore {
                     "React & State Architecture", 80,
                     "Web Performance & Core Web Vitals", 55
             )));
+            demoUser.getRoleProfiles().put("role-frontend-engineer", new User.RoleProgress(
+                    "role-frontend-engineer",
+                    "Frontend Architect",
+                    "INTERMEDIATE",
+                    demoUser.getCompetencyLevels(),
+                    demoUser.getCompetencyScores()
+            ));
             users.put(demoUser.getId(), demoUser);
-            passwordsByUserId.put(demoUser.getId(), "demo1234");
+            passwordsByUserId.put(demoUser.getId(), hashedDemoPwd);
 
             if (userRepository != null && userRepository.findById(demoUser.getId()).isEmpty()) {
                 userRepository.save(demoUser);
@@ -273,6 +284,7 @@ public class DataStore {
                 Optional<User> dbUser = userRepository.findById(userId);
                 if (dbUser.isPresent()) {
                     user = dbUser.get();
+                    backfillRoleProfiles(user);
                     users.put(userId, user);
                     if (user.getPassword() != null) {
                         passwordsByUserId.put(userId, user.getPassword());
@@ -298,6 +310,7 @@ public class DataStore {
                 Optional<User> dbUser = userRepository.findByEmailIgnoreCase(email);
                 if (dbUser.isPresent()) {
                     User user = dbUser.get();
+                    backfillRoleProfiles(user);
                     users.put(user.getId(), user);
                     if (user.getPassword() != null) {
                         passwordsByUserId.put(user.getId(), user.getPassword());
@@ -311,17 +324,18 @@ public class DataStore {
         return null;
     }
 
-    public void setPassword(String userId, String password) {
-        passwordsByUserId.put(userId, password);
+    public void setPassword(String userId, String rawPassword) {
+        String hashed = passwordEncoder.encode(rawPassword);
+        passwordsByUserId.put(userId, hashed);
         User user = getUser(userId);
         if (user != null) {
-            user.setPassword(password);
+            user.setPassword(hashed);
             saveUser(user);
         }
     }
 
-    public boolean passwordMatches(String userId, String password) {
-        if (password == null) return false;
+    public boolean passwordMatches(String userId, String rawPassword) {
+        if (rawPassword == null) return false;
         String stored = passwordsByUserId.get(userId);
         if (stored == null) {
             User user = getUser(userId);
@@ -330,7 +344,38 @@ public class DataStore {
                 passwordsByUserId.put(userId, stored);
             }
         }
-        return password.equals(stored);
+        if (stored == null) return false;
+        if (isBcryptHash(stored)) {
+            return passwordEncoder.matches(rawPassword, stored);
+        }
+        // Transparently upgrade legacy plaintext password to BCrypt upon successful match
+        if (rawPassword.equals(stored)) {
+            setPassword(userId, rawPassword);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isBcryptHash(String value) {
+        return value.startsWith("$2a$") || value.startsWith("$2b$") || value.startsWith("$2y$");
+    }
+
+    private void backfillRoleProfiles(User user) {
+        if (user == null || user.getRoleId() == null) return;
+        if (user.getRoleProfiles() == null) {
+            user.setRoleProfiles(new HashMap<>());
+        }
+        if (!user.getRoleProfiles().containsKey(user.getRoleId())
+                && user.getOverallLevel() != null
+                && !"UNASSESSED".equalsIgnoreCase(user.getOverallLevel())) {
+            user.getRoleProfiles().put(user.getRoleId(), new User.RoleProgress(
+                    user.getRoleId(),
+                    user.getRoleName(),
+                    user.getOverallLevel(),
+                    user.getCompetencyLevels(),
+                    user.getCompetencyScores()
+            ));
+        }
     }
 
     public void saveUser(User user) {
@@ -423,6 +468,26 @@ public class DataStore {
     public LearningPath getLearningPathByUserId(String userId) {
         User user = getUser(userId);
         return user == null ? null : getLearningPathByUserIdAndRole(userId, user.getRoleId());
+    }
+
+    public List<LearningPath> getLearningPathsByUserId(String userId) {
+        if (userId == null) return List.of();
+        if (learningPathRepository != null) {
+            try {
+                List<LearningPath> dbPaths = learningPathRepository.findAllByUserId(userId);
+                for (LearningPath lp : dbPaths) {
+                    learningPaths.put(pathKey(lp.getUserId(), lp.getRoleId()), lp);
+                    if (lp.getModules() != null) {
+                        lp.getModules().forEach(m -> modules.put(m.getId(), m));
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Could not fetch all learning paths for user {} from MongoDB: {}", userId, e.getMessage());
+            }
+        }
+        return learningPaths.values().stream()
+                .filter(lp -> userId.equals(lp.getUserId()))
+                .toList();
     }
 
     public LearningPath getLearningPathByUserIdAndRole(String userId, String roleId) {

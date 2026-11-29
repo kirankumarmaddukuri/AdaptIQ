@@ -63,7 +63,7 @@ Pre-configured with industry-standard competency graphs, technical benchmarks, a
 graph TD
     User(["👤 Learner Browser"])
 
-    subgraph Frontend ["⚛️  React 18 + Vite  (Port 5173)"]
+    subgraph Frontend ["⚛️  React 19 + Vite  (Port 5173)"]
         direction TB
         Landing["🏠 LandingPage"]
         Auth["🔐 Login / Register"]
@@ -135,7 +135,7 @@ graph TD
 
 | Layer | Technologies |
 |---|---|
-| **Frontend** | React 18, Vite 8, Lucide React, Vanilla CSS, AeroShards (WebGL) |
+| **Frontend** | React 19, Vite 8, Lucide React, Vanilla CSS, AeroShards (WebGL) |
 | **Backend** | Java 17, Spring Boot 3.2.5, Spring MVC, Spring Web |
 | **Database** | MongoDB Atlas (Cloud), Spring Data MongoDB |
 | **AI Engine** | Google Gemini API — `gemini-3.1-flash-lite` |
@@ -265,10 +265,13 @@ server.port=8080
 
 # Google Gemini AI Configuration
 gemini.api.key=${GEMINI_API_KEY:your_gemini_api_key_here}
-gemini.model=${GEMINI_MODEL:gemini-2.5-flash}
+gemini.model=${GEMINI_MODEL:gemini-3.1-flash-lite}
+
+# Auth Token Secret
+auth.token.secret=${AUTH_TOKEN_SECRET:your_long_random_secret_here}
 ```
 
-> **Note**: You can also supply `MONGODB_URI` and `GEMINI_API_KEY` via environment variables without modifying source files.
+> **Note**: Supply `MONGODB_URI`, `GEMINI_API_KEY`, and `AUTH_TOKEN_SECRET` via `backend/.env` (see `backend/.env.example`) or environment variables without modifying source files.
 
 ---
 
@@ -311,7 +314,9 @@ The Vite development server will start on: **`http://localhost:5173`**
 | `POST` | `/api/assessment/submit` | Submit diagnostic answers and compute competency scores |
 | `GET` | `/api/assessment/result/{quizId}` | Retrieve previous assessment breakdown and explanations |
 | `POST` | `/api/learning-path/generate` | Synthesize an adaptive learning roadmap based on assessment results |
-| `GET` | `/api/learning-path/{userId}` | Retrieve the active learning path for the specified user |
+| `GET` | `/api/learning-path/{userId}` | Retrieve the active (or `?roleId=...`) learning path for the specified user |
+| `GET` | `/api/learning-path/{userId}/all` | Retrieve all saved role learning paths for the specified user |
+| `POST` | `/api/users/{userId}/switch-role` | Switch active career track and restore its saved competencies & curriculum |
 | `GET` | `/api/modules/{moduleId}` | Fetch synthesized lesson content and exercises for a module |
 | `POST` | `/api/modules/{moduleId}/complete` | Mark a module as completed and update progress |
 | `POST` | `/api/checkpoint/generate` | Generate a targeted skill promotion challenge |

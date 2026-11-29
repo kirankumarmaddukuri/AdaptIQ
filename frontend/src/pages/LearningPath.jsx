@@ -2,16 +2,26 @@ import React, { useState, useEffect } from 'react';
 import { CheckCircle, Lock, Play, Clock, Sparkles, ArrowRight, HelpCircle } from 'lucide-react';
 import { api } from '../api';
 
-export default function LearningPath({ currentUser, onOpenModule }) {
+export default function LearningPath({ currentUser, onOpenModule, onSwitchRole }) {
   const [loading, setLoading] = useState(true);
   const [learningPath, setLearningPath] = useState(null);
+  const [allPaths, setAllPaths] = useState([]);
 
   useEffect(() => {
     async function fetchPath() {
+      const userId = currentUser?.id || 'user-demo-1';
       try {
         setLoading(true);
-        const data = await api.getLearningPath(currentUser?.id || 'user-demo-1');
-        setLearningPath(data);
+        const [activeData, pathsList] = await Promise.all([
+          api.getLearningPath(userId, currentUser?.roleId),
+          api.getAllLearningPaths(userId).catch(() => [])
+        ]);
+        setLearningPath(activeData);
+        if (Array.isArray(pathsList) && pathsList.length > 0) {
+          setAllPaths(pathsList);
+        } else if (activeData) {
+          setAllPaths([activeData]);
+        }
       } catch (err) {
         console.error('Failed to load learning path:', err);
       } finally {
@@ -20,6 +30,15 @@ export default function LearningPath({ currentUser, onOpenModule }) {
     }
     fetchPath();
   }, [currentUser]);
+
+  const handleSelectTrack = async (path) => {
+    if (!path?.roleId || path.roleId === learningPath?.roleId) return;
+    if (onSwitchRole) {
+      await onSwitchRole(path.roleId);
+    } else {
+      setLearningPath(path);
+    }
+  };
 
   const getStatusBadge = (status) => {
     switch (status?.toUpperCase()) {
@@ -61,6 +80,40 @@ export default function LearningPath({ currentUser, onOpenModule }) {
 
   return (
     <div style={{ maxWidth: '960px', margin: '0 auto', padding: '40px 20px' }}>
+      {/* Saved Curriculums Switcher (visible when user has multiple role tracks) */}
+      {allPaths.length > 1 && (
+        <div className="glass-panel" style={{
+          padding: '16px 20px',
+          borderRadius: 'var(--radius-md)',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px'
+        }}>
+          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            Your Saved Curriculums ({allPaths.length})
+          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {allPaths.map((p) => {
+              const isCurrent = p.roleId === learningPath?.roleId;
+              return (
+                <button
+                  key={p.id || p.roleId}
+                  onClick={() => handleSelectTrack(p)}
+                  className={`btn ${isCurrent ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                >
+                  <span>{p.roleName}</span>
+                  <span style={{ opacity: 0.8 }}>• {p.progressPercentage || 0}%</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Header Banner */}
       <div className="glass-panel" style={{
         padding: '32px',
@@ -72,7 +125,7 @@ export default function LearningPath({ currentUser, onOpenModule }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', marginBottom: '16px' }}>
           <div>
             <span className="badge" style={{ background: 'rgba(168, 85, 247, 0.18)', color: '#c4b5fd', marginBottom: '8px' }}>
-              Adaptive Roadmap
+              Adaptive Roadmap {learningPath?.roleName ? `• ${learningPath.roleName}` : ''}
             </span>
             <h1 style={{ fontSize: '1.8rem', fontWeight: 800, color: '#fff' }}>
               Personalized Learning Path

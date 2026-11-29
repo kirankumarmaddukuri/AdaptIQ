@@ -32,6 +32,7 @@ public class EvaluationService {
         result.setId("res-" + UUID.randomUUID().toString().substring(0, 8));
         result.setQuizId(quiz.getId());
         result.setUserId(submission.getUserId());
+        result.setRoleId(quiz.getRoleId());
         result.setRoleName(quiz.getRoleName());
         result.setTotalQuestions(quiz.getQuestions().size());
 
@@ -93,24 +94,38 @@ public class EvaluationService {
         // Save result
         dataStore.saveQuizResult(result);
 
-        // Update user state
+        // Update user state and preserve per-role profile
         User user = dataStore.getUser(submission.getUserId());
         if (user != null) {
+            user.setRoleId(quiz.getRoleId());
+            user.setRoleName(quiz.getRoleName());
             user.setOverallLevel(overallLevel);
             user.getCompetencyLevels().clear();
             user.getCompetencyScores().clear();
             user.getCompetencyLevels().putAll(levelByComp);
             user.getCompetencyScores().putAll(scoreByComp);
-                User.AssessmentHistoryItem historyItem = new User.AssessmentHistoryItem(
+
+            if (quiz.getRoleId() != null) {
+                user.getRoleProfiles().put(quiz.getRoleId(), new User.RoleProgress(
+                        quiz.getRoleId(),
+                        quiz.getRoleName(),
+                        overallLevel,
+                        levelByComp,
+                        scoreByComp
+                ));
+            }
+
+            User.AssessmentHistoryItem historyItem = new User.AssessmentHistoryItem(
                     quiz.getId(),
                     quiz.getRoleName(),
                     percentage,
                     overallLevel
-                );
-                historyItem.setTotalQuestions(result.getTotalQuestions());
-                historyItem.setCorrectAnswers(result.getCorrectAnswers());
-                historyItem.setQuestionReviews(result.getQuestionReviews());
-                user.getAssessmentHistory().add(historyItem);
+            );
+            historyItem.setRoleId(quiz.getRoleId());
+            historyItem.setTotalQuestions(result.getTotalQuestions());
+            historyItem.setCorrectAnswers(result.getCorrectAnswers());
+            historyItem.setQuestionReviews(result.getQuestionReviews());
+            user.getAssessmentHistory().add(historyItem);
             dataStore.saveUser(user);
         }
 
