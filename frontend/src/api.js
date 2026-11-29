@@ -131,6 +131,15 @@ export const api = {
   getModule: (moduleId) =>
     request(`/modules/${encodeURIComponent(moduleId)}`),
 
+  getModuleChat: (moduleId) =>
+    request(`/modules/${encodeURIComponent(moduleId)}/chat`),
+
+  sendModuleChat: (moduleId, message) =>
+    request(`/modules/${encodeURIComponent(moduleId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+
   completeModule: (moduleId, userId, exerciseAnswerIndex, timeSpentSeconds) =>
     request(`/modules/${encodeURIComponent(moduleId)}/complete`, {
       method: 'POST',

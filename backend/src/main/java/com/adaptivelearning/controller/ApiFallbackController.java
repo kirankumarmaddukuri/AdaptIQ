@@ -20,6 +20,8 @@ public class ApiFallbackController {
             "GET  /api/roles/{roleId}/competencies",
             "GET  /api/modules",
             "GET  /api/modules/{moduleId}",
+            "GET  /api/modules/{moduleId}/chat",
+            "POST /api/modules/{moduleId}/chat",
             "POST /api/modules/{moduleId}/complete",
             "GET  /api/users",
             "GET  /api/users/profile",

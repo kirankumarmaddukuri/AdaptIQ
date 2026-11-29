@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, ArrowLeft, Clock, Sparkles, Check, X, HelpCircle, Loader2, Lock, RotateCcw } from 'lucide-react';
+import { CheckCircle, ArrowLeft, Clock, Sparkles, Check, X, HelpCircle, Loader2, Lock, RotateCcw, MessageCircle, Send } from 'lucide-react';
 import { api } from '../api';
 
 export default function ModuleViewer({ moduleId, currentUser, modelName, onBack, onModuleCompleted }) {
@@ -9,6 +9,12 @@ export default function ModuleViewer({ moduleId, currentUser, modelName, onBack,
   const [exerciseChecked, setExerciseChecked] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState('');
 
   useEffect(() => {
     async function loadModule() {
@@ -35,6 +41,36 @@ export default function ModuleViewer({ moduleId, currentUser, modelName, onBack,
     }
     loadModule();
   }, [moduleId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setChatMessages([]);
+    setChatError('');
+    setChatLoading(true);
+    api.getModuleChat(moduleId)
+      .then(messages => { if (!cancelled) setChatMessages(Array.isArray(messages) ? messages : []); })
+      .catch(err => { if (!cancelled) setChatError(err.message || 'Could not load chat history.'); })
+      .finally(() => { if (!cancelled) setChatLoading(false); });
+    return () => { cancelled = true; };
+  }, [moduleId]);
+
+  const handleSendChat = async (event) => {
+    event.preventDefault();
+    const message = chatInput.trim();
+    if (!message || chatSending) return;
+    setChatSending(true);
+    setChatError('');
+    setChatInput('');
+    try {
+      const result = await api.sendModuleChat(moduleId, message);
+      setChatMessages(result.messages || []);
+    } catch (err) {
+      setChatInput(message);
+      setChatError(err.message || 'The mentor could not respond. Please try again.');
+    } finally {
+      setChatSending(false);
+    }
+  };
 
   const handleCheckExercise = () => {
     if (selectedExerciseOpt !== null) {
@@ -448,6 +484,33 @@ export default function ModuleViewer({ moduleId, currentUser, modelName, onBack,
               <span>Quiz Required to Submit</span>
             </>
           )}
+        </button>
+      </div>
+      <div style={{ position: 'fixed', right: '24px', bottom: '24px', zIndex: 1000 }}>
+        {chatOpen && (
+          <section aria-label="AI module mentor" style={{ width: 'min(380px, calc(100vw - 32px))', height: 'min(520px, calc(100vh - 110px))', marginBottom: '12px', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '16px', border: '1px solid rgba(192,132,252,.35)', background: '#111827', boxShadow: '0 18px 60px rgba(0,0,0,.55)' }}>
+            <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,.1)' }}>
+              <div><strong style={{ color: '#fff', display: 'block' }}>AI Module Mentor</strong><span style={{ color: 'var(--text-muted)', fontSize: '.78rem' }}>{module?.competency || 'Ask about this lesson'}</span></div>
+              <button type="button" onClick={() => setChatOpen(false)} aria-label="Close mentor chat" style={{ background: 'none', border: 0, color: '#cbd5e1', cursor: 'pointer', padding: '4px' }}><X size={20} /></button>
+            </header>
+            <div aria-live="polite" style={{ flex: 1, overflowY: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {chatMessages.length === 0 && !chatLoading && <p style={{ color: 'var(--text-secondary)', fontSize: '.9rem', lineHeight: 1.5 }}>Ask a question about this module. I’ll tailor the explanation to your competency level.</p>}
+              {chatLoading && <p style={{ color: 'var(--text-muted)', fontSize: '.85rem' }}>Loading conversation…</p>}
+              {chatMessages.map((item, index) => {
+                const fromMentor = item.role === 'assistant';
+                return <div key={item.id || `${item.timestamp}-${index}`} style={{ alignSelf: fromMentor ? 'flex-start' : 'flex-end', maxWidth: '88%', padding: '9px 12px', borderRadius: '12px', background: fromMentor ? 'rgba(255,255,255,.08)' : 'rgba(139,92,246,.35)', color: '#f8fafc', fontSize: '.88rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.content}</div>;
+              })}
+              {chatSending && <p style={{ color: 'var(--text-muted)', fontSize: '.85rem' }}>Mentor is thinking…</p>}
+              {chatError && <p role="alert" style={{ color: '#fda4af', fontSize: '.82rem', margin: 0 }}>{chatError}</p>}
+            </div>
+            <form onSubmit={handleSendChat} style={{ padding: '12px', display: 'flex', gap: '8px', borderTop: '1px solid rgba(255,255,255,.1)' }}>
+              <input value={chatInput} onChange={event => setChatInput(event.target.value)} maxLength={2000} disabled={chatSending} aria-label="Your question" placeholder="Ask about this module…" style={{ flex: 1, minWidth: 0, borderRadius: '9px', padding: '10px 11px', color: '#fff', background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.15)' }} />
+              <button type="submit" disabled={!chatInput.trim() || chatSending} aria-label="Send message" style={{ width: '42px', border: 0, borderRadius: '9px', color: '#fff', background: '#8b5cf6', cursor: 'pointer', opacity: !chatInput.trim() || chatSending ? .55 : 1 }}><Send size={17} /></button>
+            </form>
+          </section>
+        )}
+        <button type="button" onClick={() => setChatOpen(open => !open)} aria-expanded={chatOpen} style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', border: 0, borderRadius: '999px', padding: '13px 18px', background: 'linear-gradient(135deg, #7c3aed, #a855f7)', color: '#fff', fontWeight: 700, cursor: 'pointer', boxShadow: '0 8px 28px rgba(124,58,237,.45)' }}>
+          <MessageCircle size={19} /> {chatOpen ? 'Close mentor' : 'Ask AI Mentor'}
         </button>
       </div>
     </div>

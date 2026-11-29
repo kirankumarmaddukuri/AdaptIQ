@@ -40,6 +40,12 @@ Pre-configured with industry-standard competency graphs, technical benchmarks, a
   - **Intermediate Tier**: Real-world architecture, error debugging, state orchestration, and performance tradeoffs.
   - **Expert Tier**: High-throughput distributed patterns, memory profiling, production resilience, and enterprise security.
 
+### 💬 In-Module AI Chat Mentor
+- Ask questions from a floating chat panel while reading a learning module.
+- Mentor replies use the module lesson, recent conversation, and the learner's competency level as context.
+- Chat history is scoped to the signed-in learner and module and is stored in MongoDB.
+- Chat requests are handled by the backend; Gemini credentials are never sent to the browser.
+
 ### 🏆 Interactive Skill Checkpoints
 - Real-time diagnostic promotion challenges.
 - Score 80%+ on targeted technical challenges to dynamically advance competencies and update radar charts.
@@ -91,6 +97,7 @@ graph TD
         AssessSvc["AssessmentService"]
         CurriculumSvc["CurriculumService"]
         ContentSvc["ContentSynthesisService"]
+        ChatSvc["ModuleChatService"]
         EvalSvc["EvaluationService"]
         DataStore["🗄️  DataStore Coordinator\n(Write-through Cache)"]
     end
@@ -117,6 +124,7 @@ graph TD
     AssessCtrl --> AssessSvc
     PathCtrl --> CurriculumSvc
     ModCtrl --> ContentSvc
+    ModCtrl --> ChatSvc
     DashCtrl --> DataStore
     CheckCtrl --> AssessSvc
 
@@ -124,6 +132,8 @@ graph TD
     AssessSvc --> AI_GW
     CurriculumSvc --> AI_GW
     ContentSvc --> AI_GW
+    ChatSvc --> AI_GW
+    ChatSvc --> ChatRepo["ChatMessageRepository"]
 
     AI_GW -->|"Prompt Engineering"| Gemini
     DataStore -->|"Spring Data MongoDB"| Atlas
@@ -219,7 +229,7 @@ AdaptIQ/
 
 ## 🗄️ MongoDB Database Schema
 
-The application persists data into the **`adaptiq`** database across 8 collections:
+The application persists data into the **`adaptiq`** database across 9 collections:
 
 | Collection | Description | Primary Key | Key Attributes |
 |---|---|---|---|
@@ -227,7 +237,8 @@ The application persists data into the **`adaptiq`** database across 8 collectio
 | `roles` | Engineering tracks | `id` (String) | `name`, `category`, `description`, `competencies` |
 | `competencies` | Technical benchmarks | `id` (String) | `name`, `category`, `description`, `benchmarks` |
 | `learning_paths` | Generated curricula | `id` (String) | `userId`, `roleId`, `moduleIds`, `completedModuleIds` |
-| `modules` | Lesson content | `id` (String) | `title`, `competencyId`, `targetLevel`, `content`, `sections` |
+| `modules` | Lesson content | `id` (String) | `title`, `competency`, `level`, `content`, `contentVersion` |
+| `module_chat_messages` | Per-user, per-module mentor conversations | `id` (String) | `userId`, `moduleId`, `role`, `content`, `timestamp` |
 | `quizzes` | Diagnostic assessments | `id` (String) | `roleId`, `userId`, `questions`, `difficulty` |
 | `quiz_results` | Submissions & metrics | `id` (String) | `userId`, `quizId`, `score`, `competencyScores` |
 | `progress_records` | Activity milestones | `id` (String) | `userId`, `moduleId`, `timestamp`, `scoreEarned` |
@@ -318,11 +329,48 @@ The Vite development server will start on: **`http://localhost:5173`**
 | `GET` | `/api/learning-path/{userId}/all` | Retrieve all saved role learning paths for the specified user |
 | `POST` | `/api/users/{userId}/switch-role` | Switch active career track and restore its saved competencies & curriculum |
 | `GET` | `/api/modules/{moduleId}` | Fetch synthesized lesson content and exercises for a module |
+| `GET` | `/api/modules/{moduleId}/chat` | Retrieve the signed-in learner's chat history for a module |
+| `POST` | `/api/modules/{moduleId}/chat` | Ask the AI mentor about the module; stores the learner message and mentor reply |
 | `POST` | `/api/modules/{moduleId}/complete` | Mark a module as completed and update progress |
 | `POST` | `/api/checkpoint/generate` | Generate a targeted skill promotion challenge |
 | `POST` | `/api/checkpoint/submit` | Submit checkpoint results to promote competency level |
 | `GET` | `/api/dashboard/{userId}` | Retrieve full dashboard data (radar metrics, streaks, history) |
 | `GET` | `/api/system/info` | Fetch backend health, version, and active AI model name |
+
+### Module chat request
+
+Both chat endpoints require the normal bearer token and verify that the authenticated learner owns the module. Send a message of 1–2,000 characters:
+
+```http
+POST /api/modules/{moduleId}/chat
+Authorization: Bearer <authToken>
+Content-Type: application/json
+```
+
+```json
+{ "message": "Can you explain this concept with an example?" }
+```
+
+The response contains the conversation, including the saved user and assistant messages:
+
+```json
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Can you explain this concept with an example?",
+      "timestamp": "2026-11-29T12:00:00"
+    },
+    {
+      "role": "assistant",
+      "content": "...",
+      "timestamp": "2026-11-29T12:00:05"
+    }
+  ]
+}
+```
+
+`GET /api/modules/{moduleId}/chat` returns the message array directly. Chat history is persisted in the `module_chat_messages` MongoDB collection.
 
 ---
 

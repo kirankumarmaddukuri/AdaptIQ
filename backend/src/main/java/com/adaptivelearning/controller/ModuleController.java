@@ -3,8 +3,10 @@ package com.adaptivelearning.controller;
 import com.adaptivelearning.config.AuthInterceptor;
 import com.adaptivelearning.model.LearningModule;
 import com.adaptivelearning.model.LearningPath;
+import com.adaptivelearning.model.ChatMessage;
 import com.adaptivelearning.repository.DataStore;
 import com.adaptivelearning.service.ContentSynthesisService;
+import com.adaptivelearning.service.ModuleChatService;
 import com.adaptivelearning.service.ProgressService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -21,11 +23,13 @@ public class ModuleController {
     private final ContentSynthesisService contentSynthesisService;
     private final ProgressService progressService;
     private final DataStore dataStore;
+    private final ModuleChatService moduleChatService;
 
-    public ModuleController(ContentSynthesisService contentSynthesisService, ProgressService progressService, DataStore dataStore) {
+    public ModuleController(ContentSynthesisService contentSynthesisService, ProgressService progressService, DataStore dataStore, ModuleChatService moduleChatService) {
         this.contentSynthesisService = contentSynthesisService;
         this.progressService = progressService;
         this.dataStore = dataStore;
+        this.moduleChatService = moduleChatService;
     }
 
     @GetMapping
@@ -52,6 +56,33 @@ public class ModuleController {
                     "error", "Not Found",
                     "message", e.getMessage()
             ));
+        }
+    }
+
+    @GetMapping("/{moduleId}/chat")
+    public ResponseEntity<?> getChatHistory(@PathVariable String moduleId, HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!userOwnsModule(authUserId, moduleId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        return ResponseEntity.ok(moduleChatService.getHistory(authUserId, moduleId));
+    }
+
+    @PostMapping("/{moduleId}/chat")
+    public ResponseEntity<?> chat(@PathVariable String moduleId, @RequestBody Map<String, String> payload,
+                                  HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!userOwnsModule(authUserId, moduleId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        LearningModule module = contentSynthesisService.synthesizeModuleContent(moduleId);
+        try {
+            List<ChatMessage> messages = moduleChatService.ask(authUserId, module, payload.get("message"));
+            return ResponseEntity.ok(Map.of("messages", messages));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("message", e.getMessage()));
         }
     }
 
