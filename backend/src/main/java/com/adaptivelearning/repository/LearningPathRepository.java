@@ -10,5 +10,6 @@ import java.util.Optional;
 @Repository
 public interface LearningPathRepository extends MongoRepository<LearningPath, String> {
     List<LearningPath> findAllByUserId(String userId);
-    Optional<LearningPath> findByUserIdAndRoleId(String userId, String roleId);
+    List<LearningPath> findAllByUserIdOrderByGeneratedAtDesc(String userId);
+    Optional<LearningPath> findFirstByUserIdAndRoleIdOrderByGeneratedAtDesc(String userId, String roleId);
 }

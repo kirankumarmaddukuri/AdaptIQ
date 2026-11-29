@@ -33,7 +33,7 @@ public class CurriculumService {
     public LearningPath generatePersonalizedPath(String userId, String requestedRoleId) {
         User user = dataStore.getUser(userId);
         if (user == null) {
-            user = dataStore.getUsers().values().iterator().next();
+            throw new IllegalArgumentException("User not found: " + userId);
         }
 
         String targetRoleId = (requestedRoleId != null && !requestedRoleId.isBlank())
@@ -42,8 +42,10 @@ public class CurriculumService {
 
         Role role = targetRoleId != null ? dataStore.getRole(targetRoleId) : null;
         if (role == null) {
-            role = dataStore.getRoles().values().iterator().next();
+            throw new IllegalArgumentException("A valid career role is required to generate a learning path.");
         }
+
+        LearningPath previousPath = dataStore.getLearningPathByUserIdAndRole(user.getId(), role.getId());
 
         // Resolve role-specific level & scores so multi-role switching never bleeds across roles
         User.RoleProgress roleProfile = user.getRoleProfiles() != null
@@ -73,7 +75,9 @@ public class CurriculumService {
             dataStore.saveUser(user);
         }
 
-        String pathId = "path-" + UUID.randomUUID().toString().substring(0, 8);
+        String pathId = previousPath != null && previousPath.getId() != null
+                ? previousPath.getId()
+                : "path-" + UUID.randomUUID().toString().substring(0, 8);
         LearningPath path = new LearningPath();
         path.setId(pathId);
         path.setUserId(user.getId());
@@ -93,21 +97,13 @@ public class CurriculumService {
             modules = generateFallbackModules(role, overallLevel);
         }
 
-        // Configure progression locks and orders
-        for (int i = 0; i < modules.size(); i++) {
-            LearningModule m = modules.get(i);
-            m.setOrderIndex(i + 1);
-            if (i == 0) {
-                m.setStatus("AVAILABLE");
-            } else {
-                m.setStatus("LOCKED");
-            }
-        }
+        applyExistingProgress(modules, previousPath, role);
 
         path.setModules(modules);
         path.setTotalModules(modules.size());
-        path.setCompletedModules(0);
-        path.setProgressPercentage(0);
+        int completedCount = (int) modules.stream().filter(m -> "COMPLETED".equalsIgnoreCase(m.getStatus())).count();
+        path.setCompletedModules(completedCount);
+        path.setProgressPercentage((int) Math.round(100.0 * completedCount / Math.max(1, modules.size())));
         path.setPathSummary(String.format(
                 "Tailored roadmap for %s level in %s. Curriculum weighted towards competencies requiring reinforcement.",
                 path.getLearnerOverallLevel(), role.getName()
@@ -125,11 +121,22 @@ public class CurriculumService {
         String levelsStr = compLevels != null ? compLevels.toString() : "{}";
         String scoresStr = compScores != null ? compScores.toString() : "{}";
         String targetLevel = resolveModuleLevel(overallLevel, null);
+        List<String> roleCompetencies = role.getCompetencies() == null ? List.of() : role.getCompetencies();
+        int minimumModules = roleCompetencies.size();
+        int maximumModules = Math.min(5, minimumModules + 1);
+        String competencyScope = roleCompetencies.stream().map(name -> {
+            Competency competency = dataStore.getCompetencies().get(name);
+            return competency == null ? "- " + name : "- " + name + ": " + competency.getDescription()
+                    + " Benchmarks by level: " + competency.getBenchmarks();
+        }).reduce((left, right) -> left + "\n" + right).orElse("(No competencies configured)");
 
         String prompt = String.format("""
             You are a Lead Curriculum Architect at a top tech company.
-            Design a personalized micro-learning roadmap of 4 to 5 focused modules for an employee.
+            Design a personalized micro-learning roadmap of %d to %d focused modules for this employee.
             Role: %s
+            Role description and work domain: %s
+            Allowed role competencies and their exact scopes:
+            %s
             Assessed Overall Level: %s
             Competency Scores: %s
             Competency Levels: %s
@@ -139,10 +146,13 @@ public class CurriculumService {
             EVERY single module in this roadmap MUST strictly have "level": "%s".
             Do NOT create modules of any other level. If the learner is NOVICE, all modules MUST be NOVICE.
             
-            Guidelines:
-            1. Prioritize more modules on competencies where score is lowest or reinforcement is needed.
-            2. Each module must be a concise micro-learning unit (10-25 minutes).
-            3. Return strict JSON array matching this schema:
+            ROLE RELEVANCE REQUIREMENTS:
+            1. Use only the exact competency names listed above; every listed competency must appear at least once.
+            2. Titles, descriptions, and objectives must teach that competency as it is used in the named role. Do not borrow curricula from another career track.
+            3. If a competency has no score, treat it as an unassessed role skill and teach a relevant foundation; do not substitute another competency.
+            4. Prioritize an extra module on the lowest-scoring competency when the roadmap has an additional slot.
+            5. Each module must be a concise micro-learning unit (10-25 minutes), with 2-4 specific objectives.
+            6. Return strict JSON array matching this schema:
             [
               {
                 "id": "mod-1",
@@ -159,7 +169,8 @@ public class CurriculumService {
               }
             ]
             Return only valid JSON array.
-            """, role.getName(), targetLevel, scoresStr, levelsStr, targetLevel, targetLevel, targetLevel);
+            """, minimumModules, maximumModules, role.getName(), role.getDescription(), competencyScope,
+                targetLevel, scoresStr, levelsStr, targetLevel, targetLevel, targetLevel);
 
         String response = aiGatewayService.generateContent("You strictly output valid JSON arrays representing curriculum roadmaps.", prompt);
         String json = aiGatewayService.extractJson(response);
@@ -167,12 +178,26 @@ public class CurriculumService {
         if (json != null && !json.isBlank()) {
             try {
                 List<LearningModule> list = objectMapper.readValue(json, new TypeReference<List<LearningModule>>() {});
-                if (list != null && !list.isEmpty()) {
+                if (list != null && list.size() >= minimumModules && list.size() <= maximumModules) {
+                    Set<String> allowed = new HashSet<>(roleCompetencies);
+                    Set<String> covered = new HashSet<>();
                     for (LearningModule m : list) {
+                        String canonicalCompetency = roleCompetencies.stream()
+                                .filter(name -> name.equalsIgnoreCase(m.getCompetency() == null ? "" : m.getCompetency().trim()))
+                                .findFirst().orElse(null);
+                        if (canonicalCompetency == null || m.getTitle() == null || m.getTitle().isBlank()
+                                || m.getDescription() == null || m.getDescription().isBlank()
+                                || m.getLearningObjectives() == null || m.getLearningObjectives().size() < 2) {
+                            logger.warn("Rejected AI curriculum for role {} because a module was out of scope or incomplete.", role.getId());
+                            return null;
+                        }
+                        m.setCompetency(canonicalCompetency);
+                        covered.add(canonicalCompetency);
                         m.setId("mod-" + UUID.randomUUID().toString().substring(0, 8));
                         m.setLevel(targetLevel);
                     }
-                    return list;
+                    if (covered.containsAll(allowed)) return list;
+                    logger.warn("Rejected AI curriculum for role {} because it omitted one or more role competencies.", role.getId());
                 }
             } catch (Exception e) {
                 logger.warn("Failed to parse AI curriculum JSON: {}", e.getMessage());
@@ -194,7 +219,9 @@ public class CurriculumService {
             m.setLevel(targetLevel);
             m.setEstimatedMinutes(15);
 
-            if (comp.contains("HTML") || comp.contains("CSS")) {
+            if ("role-security-engineer".equals(role.getId())) {
+                setSecurityFallback(m, comp);
+            } else if (comp.contains("HTML") || comp.contains("CSS")) {
                 m.setTitle("Modern CSS Architecture & Responsive Layout Systems");
                 m.setDescription("Master modern Flexbox, Grid auto-placement mechanics, and CSS custom property design tokens.");
                 m.setLearningObjectives(List.of(
@@ -283,6 +310,77 @@ public class CurriculumService {
         return modules;
     }
 
+    private void setSecurityFallback(LearningModule module, String competency) {
+        switch (competency) {
+            case "Application Security & OWASP" -> {
+                module.setTitle("Threat Modeling and OWASP API Defense");
+                module.setDescription("Identify injection, broken access control, and unsafe input paths, then apply validation and authorization controls to a realistic service.");
+                module.setLearningObjectives(List.of("Map a request flow to trust boundaries and likely OWASP risks", "Apply input validation, output encoding, and authorization checks", "Create focused security tests for abuse cases"));
+            }
+            case "Identity & Access Management" -> {
+                module.setTitle("OAuth2, JWT Validation, and Least-Privilege Access");
+                module.setDescription("Harden authentication and authorization flows with safe token validation, scoped permissions, and protected secret handling.");
+                module.setLearningObjectives(List.of("Distinguish authentication from authorization in an API", "Validate token issuer, audience, expiry, and signature", "Apply least privilege and safe credential rotation"));
+            }
+            case "Cloud Security & Infrastructure" -> {
+                module.setTitle("Cloud Infrastructure Hardening and Incident Readiness");
+                module.setDescription("Reduce cloud attack surface through network boundaries, encryption, resource hardening, monitoring, and practical incident response.");
+                module.setLearningObjectives(List.of("Find risky public exposure and excessive cloud permissions", "Apply network segmentation and encryption controls", "Triage a cloud security alert and contain the affected resource"));
+            }
+            case "AI Security & LLM Threat Defense" -> {
+                module.setTitle("Prompt Injection, Data Leakage, and AI Agent Controls");
+                module.setDescription("Threat-model LLM features and defend prompts, retrieval data, and tools against injection, exfiltration, and unsafe actions.");
+                module.setLearningObjectives(List.of("Identify prompt injection paths in user input and retrieved content", "Constrain agent tools and prevent secrets from entering model context", "Evaluate LLM defenses with adversarial test cases"));
+            }
+            default -> {
+                module.setTitle("Security Engineering Foundations for " + competency);
+                module.setDescription("Apply security engineering principles to " + competency + " through threat analysis, risk reduction, and practical validation.");
+                module.setLearningObjectives(List.of("Identify trust boundaries and likely threats", "Apply role-appropriate preventative controls", "Validate the controls with a focused security test"));
+            }
+        }
+    }
+
+    private void applyExistingProgress(List<LearningModule> modules, LearningPath previousPath, Role role) {
+        Map<String, String> legacySecurityCompetencies = Map.of(
+                "Cloud APIs & Microservices", "Identity & Access Management",
+                "JavaScript & TypeScript", "Application Security & OWASP",
+                "AI Engineering & LLM Integration", "AI Security & LLM Threat Defense"
+        );
+        Map<String, LearningModule> completedByCompetency = new HashMap<>();
+        if (previousPath != null && previousPath.getModules() != null) {
+            for (LearningModule oldModule : previousPath.getModules()) {
+                if (!"COMPLETED".equalsIgnoreCase(oldModule.getStatus())) continue;
+                String competency = oldModule.getCompetency();
+                if ("role-security-engineer".equals(role.getId())) {
+                    competency = legacySecurityCompetencies.getOrDefault(competency, competency);
+                }
+                if (competency != null) {
+                    completedByCompetency.putIfAbsent(competency, oldModule);
+                }
+            }
+        }
+
+        // Keep completed skills at the front after a curriculum refresh so the
+        // remaining AVAILABLE/LOCKED sequence still follows the module order.
+        modules.sort(Comparator.comparing(module -> !completedByCompetency.containsKey(module.getCompetency())));
+
+        boolean availableAssigned = false;
+        for (int i = 0; i < modules.size(); i++) {
+            LearningModule module = modules.get(i);
+            module.setOrderIndex(i + 1);
+            LearningModule prior = completedByCompetency.remove(module.getCompetency());
+            if (prior != null) {
+                module.setStatus("COMPLETED");
+                module.setCompletedAt(prior.getCompletedAt());
+            } else if (!availableAssigned) {
+                module.setStatus("AVAILABLE");
+                availableAssigned = true;
+            } else {
+                module.setStatus("LOCKED");
+            }
+        }
+    }
+
     private String resolveModuleLevel(String overallLevel, String competencyLevel) {
         String overall = normalizeLevel(overallLevel);
         if ("UNASSESSED".equals(overall)) {
@@ -308,11 +406,22 @@ public class CurriculumService {
                 ? requestedRoleId
                 : (user != null ? user.getRoleId() : null);
 
+        Role role = targetRoleId == null ? null : dataStore.getRole(targetRoleId);
+        if (targetRoleId != null && role == null) {
+            throw new IllegalArgumentException("Unknown career role: " + targetRoleId);
+        }
+
         LearningPath path = targetRoleId != null
                 ? dataStore.getLearningPathByUserIdAndRole(userId, targetRoleId)
                 : dataStore.getLearningPathByUserId(userId);
 
-        if (path == null) {
+        boolean hasOutOfRoleModules = path != null && role != null && (path.getModules() == null
+                || path.getModules().isEmpty()
+                || path.getModules().stream().anyMatch(module -> !role.getCompetencies().contains(module.getCompetency())));
+        if (path == null || hasOutOfRoleModules) {
+            if (hasOutOfRoleModules) {
+                logger.info("Regenerating stale {} curriculum for user {} while preserving completed competency progress.", role.getName(), userId);
+            }
             path = generatePersonalizedPath(userId, targetRoleId);
         } else {
             // Align uncompleted modules with this specific role's assessed level

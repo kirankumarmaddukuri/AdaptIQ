@@ -35,6 +35,9 @@ Pre-configured with industry-standard competency graphs, technical benchmarks, a
 ### 🗺️ Dynamic Persona-Aware Learning Paths
 - **Tailored Curricula**: Generates ordered module pathways targeting diagnosed skill deficiencies.
 - **Multi-Role Profiling**: Allows users to assess across multiple careers; independent learning graphs are preserved per role.
+- **Role-Scoped Generation**: Gemini receives the selected role's competency definitions and must return modules covering only those competencies. Invalid or off-role responses are rejected in favor of an appropriate fallback curriculum.
+- **Security Engineer Track**: Focuses on Application Security & OWASP, Identity & Access Management, Cloud Security & Infrastructure, and AI Security & LLM Threat Defense.
+- **Legacy Path Repair**: Existing Security Engineer paths using generic competencies are regenerated when opened; completed skills are mapped to their security equivalents and kept completed.
 - **Level-Aware Synthesized Lessons**:
   - **Novice Tier**: Mental models, fundamental syntax, interactive analogies, and step-by-step walkthroughs.
   - **Intermediate Tier**: Real-world architecture, error debugging, state orchestration, and performance tradeoffs.

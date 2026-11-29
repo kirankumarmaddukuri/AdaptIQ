@@ -253,7 +253,7 @@ public class AssessmentService {
                         comp,
                         "A star schema separates measurable events from descriptive dimensions, making relationships and analytical calculations easier to manage."
                     ));
-            } else if (comp.contains("Cloud") || comp.contains("Microservices")) {
+            } else if ((comp.contains("Cloud") || comp.contains("Microservices")) && !comp.contains("Cloud Security")) {
                 questions.add(new Question(
                         qId++,
                         "Which design pattern prevents an application from repeatedly attempting an operation that is likely to fail, shielding upstream microservices?",
@@ -268,6 +268,30 @@ public class AssessmentService {
                         comp,
                         "The Circuit Breaker pattern detects failures and trips the circuit open to immediately return fallbacks, protecting the downstream system from cascade failure."
                 ));
+            } else if (comp.contains("Application Security")) {
+                questions.add(new Question(qId++,
+                        "An API builds a SQL query by concatenating an untrusted request parameter into the query string. Which control most directly prevents SQL injection?",
+                        List.of("Escape only quote characters with a custom helper", "Use parameterized queries and validate input against the expected schema", "Hide the endpoint behind a frontend form", "Retry the query when suspicious input is detected"),
+                        1, "MEDIUM", comp,
+                        "Parameterized queries keep untrusted data separate from SQL syntax; validation adds a second layer of defense."));
+            } else if (comp.contains("Identity & Access")) {
+                questions.add(new Question(qId++,
+                        "Which checks should an API perform before accepting a JWT as an access token?",
+                        List.of("Decode the payload and trust its role field", "Validate signature, issuer, audience, and expiration", "Check only that the token is non-empty", "Accept any token signed by a client-held key"),
+                        1, "MEDIUM", comp,
+                        "The API must verify the signature and expected issuer, audience, and expiry before trusting token claims."));
+            } else if (comp.contains("Cloud Security")) {
+                questions.add(new Question(qId++,
+                        "A cloud storage bucket contains internal reports. Which configuration best reduces accidental exposure?",
+                        List.of("Make the bucket public and rely on obscure URLs", "Block public access and grant narrowly scoped identities only the required permissions", "Share one administrator key with the whole team", "Disable access logging to reduce noise"),
+                        1, "EASY", comp,
+                        "Blocking public access and applying least-privilege identity policies limits exposure and supports accountability."));
+            } else if (comp.contains("AI Security")) {
+                questions.add(new Question(qId++,
+                        "An LLM agent can call a payment tool. Which defense best limits prompt-injection impact?",
+                        List.of("Let the model decide whether the call is authorized", "Enforce server-side authorization and require confirmation for high-impact actions", "Place the API key in the system prompt", "Disable output checks to preserve response quality"),
+                        1, "HARD", comp,
+                        "Tool permissions must be enforced outside the model; high-impact actions need explicit policy checks and confirmation."));
             } else {
                 questions.add(new Question(
                         qId++,

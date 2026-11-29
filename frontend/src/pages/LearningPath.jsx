@@ -12,10 +12,8 @@ export default function LearningPath({ currentUser, onOpenModule, onSwitchRole }
       const userId = currentUser?.id || 'user-demo-1';
       try {
         setLoading(true);
-        const [activeData, pathsList] = await Promise.all([
-          api.getLearningPath(userId, currentUser?.roleId),
-          api.getAllLearningPaths(userId).catch(() => [])
-        ]);
+        const activeData = await api.getLearningPath(userId, currentUser?.roleId);
+        const pathsList = await api.getAllLearningPaths(userId).catch(() => []);
         setLearningPath(activeData);
         if (Array.isArray(pathsList) && pathsList.length > 0) {
           setAllPaths(pathsList);

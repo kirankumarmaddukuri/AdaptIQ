@@ -31,8 +31,12 @@ public class LearningPathController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
         }
         String roleId = request.get("roleId");
-        LearningPath path = curriculumService.generatePersonalizedPath(userId, roleId);
-        return ResponseEntity.ok(path);
+        try {
+            LearningPath path = curriculumService.generatePersonalizedPath(userId, roleId);
+            return ResponseEntity.ok(path);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
     }
 
     @GetMapping({"", "/"})
@@ -45,8 +49,12 @@ public class LearningPathController {
         if (!authUserId.equals(targetId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
         }
-        LearningPath path = curriculumService.getPathForUser(targetId, roleId);
-        return ResponseEntity.ok(path);
+        try {
+            LearningPath path = curriculumService.getPathForUser(targetId, roleId);
+            return ResponseEntity.ok(path);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
     }
 
     @GetMapping("/{userId}")
@@ -58,8 +66,12 @@ public class LearningPathController {
         if (!authUserId.equals(userId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
         }
-        LearningPath path = curriculumService.getPathForUser(userId, roleId);
-        return ResponseEntity.ok(path);
+        try {
+            LearningPath path = curriculumService.getPathForUser(userId, roleId);
+            return ResponseEntity.ok(path);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
     }
 
     @GetMapping("/{userId}/all")

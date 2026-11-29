@@ -75,8 +75,10 @@ public class DataStore {
                 competencies.put(c.getId(), c);
                 competencies.put(c.getName(), c);
             });
-            learningPathRepository.findAll().forEach(lp -> {
-                learningPaths.put(pathKey(lp.getUserId(), lp.getRoleId()), lp);
+            learningPathRepository.findAll().stream()
+                    .sorted(Comparator.comparing(LearningPath::getGeneratedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .forEach(lp -> {
+                learningPaths.putIfAbsent(pathKey(lp.getUserId(), lp.getRoleId()), lp);
                 if (lp.getModules() != null) {
                     lp.getModules().forEach(m -> modules.put(m.getId(), m));
                 }
@@ -231,6 +233,39 @@ public class DataStore {
                 "DAX evaluation context, row-level security, incremental refresh, and model performance."
             ));
 
+        addCompetency(new Competency(
+                "comp-appsec-owasp",
+                "Application Security & OWASP",
+                "Secure web and API design, OWASP risks, input validation, injection prevention, and security testing.",
+                "Recognize common injection, broken access control, and unsafe input handling risks.",
+                "Apply OWASP guidance, validate inputs, encode outputs, and test authorization boundaries.",
+                "Threat-model application boundaries, prioritize exploit paths, and build security checks into delivery."
+        ));
+        addCompetency(new Competency(
+                "comp-identity-access",
+                "Identity & Access Management",
+                "Authentication and authorization design, OAuth2, OIDC, session security, least privilege, and secrets handling.",
+                "Explain authentication, authorization, strong credentials, and basic role-based access.",
+                "Implement OAuth2/JWT validation, least-privilege policies, and safe secret rotation.",
+                "Design identity federation, privileged access, credential lifecycle, and resilient authorization controls."
+        ));
+        addCompetency(new Competency(
+                "comp-cloud-security",
+                "Cloud Security & Infrastructure",
+                "Cloud identity, network boundaries, encryption, infrastructure hardening, vulnerability management, and incident response.",
+                "Identify exposed services, public storage, and the purpose of encryption and security groups.",
+                "Harden cloud resources, configure network segmentation, and monitor security findings.",
+                "Design defense-in-depth controls, cloud threat detection, incident containment, and compliance evidence."
+        ));
+        addCompetency(new Competency(
+                "comp-ai-security",
+                "AI Security & LLM Threat Defense",
+                "Threat modeling for AI applications, prompt injection, data leakage, model access controls, and secure LLM integration.",
+                "Recognize prompt injection and avoid sending secrets or personal data to untrusted model prompts.",
+                "Apply input/output controls, tool permissions, data minimization, and evaluation for LLM threats.",
+                "Threat-model agentic systems, isolate tools, defend retrieval pipelines, and continuously evaluate AI attack surfaces."
+        ));
+
         // Roles
         addRole("role-frontend-engineer", "Frontend Architect", "Frontend Engineering", "Designs accessible web interfaces with semantic HTML, modern CSS, TypeScript, React, and browser performance optimization.", "Code", List.of("HTML5 & Modern CSS", "JavaScript & TypeScript", "React & State Architecture", "Web Performance & Core Web Vitals"));
         addRole("role-fullstack-cloud", "Full Stack Cloud Developer", "Software Engineering", "Builds React frontends, Spring Boot APIs, authenticated services, Docker images, and resilient cloud microservices.", "Layers", List.of("JavaScript & TypeScript", "React & State Architecture", "Cloud APIs & Microservices", "Web Performance & Core Web Vitals"));
@@ -240,7 +275,7 @@ public class DataStore {
         addRole("role-devops-engineer", "DevOps Engineer", "Cloud Engineering", "Automates CI/CD, Docker and Kubernetes delivery, infrastructure as code, monitoring, logging, reliability, and deployment strategies.", "Layers", List.of("Cloud APIs & Microservices", "Web Performance & Core Web Vitals", "AI Engineering & LLM Integration"));
         addRole("role-data-engineer", "Data Engineer", "Data Engineering", "Designs dependable data pipelines and systems for analytics and intelligent products.", "Layers", List.of("SQL & Data Modeling", "ETL & Data Pipelines", "Snowflake & Cloud Data Warehousing", "Power BI & Analytics"));
         addRole("role-qa-engineer", "QA Automation Engineer", "Quality Engineering", "Creates automated web and API tests with Playwright or Selenium, fixtures, mocking, regression coverage, and CI quality gates.", "Code", List.of("JavaScript & TypeScript", "Cloud APIs & Microservices", "Web Performance & Core Web Vitals"));
-        addRole("role-security-engineer", "Security Engineer", "Security Engineering", "Builds secure systems using threat modeling, OWASP controls, OAuth2 and JWT, secrets management, encryption, and cloud security.", "Brain", List.of("Cloud APIs & Microservices", "JavaScript & TypeScript", "AI Engineering & LLM Integration"));
+        addRole("role-security-engineer", "Security Engineer", "Security Engineering", "Builds secure systems using threat modeling, OWASP controls, OAuth2 and JWT, secrets management, encryption, cloud security, and AI threat defense.", "Brain", List.of("Application Security & OWASP", "Identity & Access Management", "Cloud Security & Infrastructure", "AI Security & LLM Threat Defense"));
         addRole("role-product-engineer", "Product Engineer", "Product Engineering", "Turns user needs into accessible React experiences with API integration, analytics, experimentation, and maintainable delivery.", "Code", List.of("React & State Architecture", "JavaScript & TypeScript", "Web Performance & Core Web Vitals"));
 
         // Keep the built-in role and competency catalog synchronized with MongoDB.
@@ -361,7 +396,18 @@ public class DataStore {
     }
 
     private void backfillRoleProfiles(User user) {
-        if (user == null || user.getRoleId() == null) return;
+        if (user == null) return;
+        boolean securityDataChanged = migrateSecurityCompetencies(user);
+        if (user.getRoleId() == null) {
+            if (securityDataChanged && userRepository != null) {
+                try {
+                    userRepository.save(user);
+                } catch (Exception e) {
+                    logger.warn("Could not persist migrated Security Engineer profile: {}", e.getMessage());
+                }
+            }
+            return;
+        }
         if (user.getRoleProfiles() == null) {
             user.setRoleProfiles(new HashMap<>());
         }
@@ -376,6 +422,80 @@ public class DataStore {
                     user.getCompetencyScores()
             ));
         }
+        if (securityDataChanged && userRepository != null) {
+            try {
+                userRepository.save(user);
+            } catch (Exception e) {
+                logger.warn("Could not persist migrated Security Engineer profile: {}", e.getMessage());
+            }
+        }
+    }
+
+    private boolean migrateSecurityCompetencies(User user) {
+        Map<String, String> aliases = Map.of(
+                "Cloud APIs & Microservices", "Identity & Access Management",
+                "JavaScript & TypeScript", "Application Security & OWASP",
+                "AI Engineering & LLM Integration", "AI Security & LLM Threat Defense"
+        );
+        boolean changed = false;
+        if ("role-security-engineer".equals(user.getRoleId())) {
+            changed |= migrateCompetencyMaps(user.getCompetencyScores(), user.getCompetencyLevels(), aliases);
+        }
+        if (user.getRoleProfiles() != null) {
+            User.RoleProgress securityProfile = user.getRoleProfiles().get("role-security-engineer");
+            if (securityProfile != null) {
+                changed |= migrateCompetencyMaps(securityProfile.getCompetencyScores(), securityProfile.getCompetencyLevels(), aliases);
+            }
+        }
+        if (user.getAssessmentHistory() != null) {
+            for (User.AssessmentHistoryItem assessment : user.getAssessmentHistory()) {
+                if (!"role-security-engineer".equals(assessment.getRoleId())) continue;
+                Map<String, Integer> scores = assessment.getCompetencyScores();
+                if (scores != null) {
+                    for (Map.Entry<String, String> alias : aliases.entrySet()) {
+                        Integer oldScore = scores.remove(alias.getKey());
+                        if (oldScore != null) {
+                            scores.putIfAbsent(alias.getValue(), oldScore);
+                            changed = true;
+                        }
+                    }
+                }
+                if (assessment.getQuestionReviews() != null) {
+                    for (QuizResult.QuestionReview review : assessment.getQuestionReviews()) {
+                        String migratedName = aliases.get(review.getCompetency());
+                        if (migratedName != null) {
+                            review.setCompetency(migratedName);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    private boolean migrateCompetencyMaps(Map<String, Integer> scores, Map<String, String> levels,
+                                          Map<String, String> aliases) {
+        boolean changed = false;
+        if (scores != null) {
+            for (Map.Entry<String, String> alias : aliases.entrySet()) {
+                Integer oldScore = scores.remove(alias.getKey());
+                if (oldScore != null) {
+                    scores.putIfAbsent(alias.getValue(), oldScore);
+                    changed = true;
+                }
+            }
+        }
+        if (levels != null) {
+            for (Map.Entry<String, String> alias : aliases.entrySet()) {
+                String oldLevel = levels.remove(alias.getKey());
+                if (oldLevel != null) {
+                    levels.putIfAbsent(alias.getValue(), oldLevel);
+                    changed = true;
+                }
+            }
+        }
+        return changed;
     }
 
     public void saveUser(User user) {
@@ -474,9 +594,11 @@ public class DataStore {
         if (userId == null) return List.of();
         if (learningPathRepository != null) {
             try {
-                List<LearningPath> dbPaths = learningPathRepository.findAllByUserId(userId);
+                List<LearningPath> dbPaths = learningPathRepository.findAllByUserIdOrderByGeneratedAtDesc(userId);
                 for (LearningPath lp : dbPaths) {
-                    learningPaths.put(pathKey(lp.getUserId(), lp.getRoleId()), lp);
+                    String key = pathKey(lp.getUserId(), lp.getRoleId());
+                    LearningPath cached = learningPaths.get(key);
+                    if (cached == null || isNewerPath(lp, cached)) learningPaths.put(key, lp);
                     if (lp.getModules() != null) {
                         lp.getModules().forEach(m -> modules.put(m.getId(), m));
                     }
@@ -495,9 +617,10 @@ public class DataStore {
         LearningPath lp = learningPaths.get(key);
         if (lp == null && learningPathRepository != null) {
             try {
-                Optional<LearningPath> dbPath = learningPathRepository.findByUserIdAndRoleId(userId, roleId);
+                Optional<LearningPath> dbPath = learningPathRepository.findFirstByUserIdAndRoleIdOrderByGeneratedAtDesc(userId, roleId);
                 if (dbPath.isPresent()) {
-                    lp = dbPath.get();
+                    LearningPath dbValue = dbPath.get();
+                    if (lp == null || isNewerPath(dbValue, lp)) lp = dbValue;
                     learningPaths.put(key, lp);
                     if (lp.getModules() != null) {
                         lp.getModules().forEach(m -> modules.put(m.getId(), m));
@@ -531,6 +654,11 @@ public class DataStore {
 
     private String pathKey(String userId, String roleId) {
         return userId + ":" + (roleId == null ? "unassigned" : roleId);
+    }
+
+    private boolean isNewerPath(LearningPath candidate, LearningPath current) {
+        if (candidate.getGeneratedAt() == null) return false;
+        return current.getGeneratedAt() == null || candidate.getGeneratedAt().isAfter(current.getGeneratedAt());
     }
 
     public LearningModule getModule(String moduleId) {
