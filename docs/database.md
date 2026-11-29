@@ -52,6 +52,22 @@ Stores registered user accounts, competency profiles, and assessment history.
 
 ---
 
+### `auth_sessions`
+
+Stores active refresh sessions. The raw refresh token is sent only in an HttpOnly cookie; MongoDB stores its SHA-256 hash. Each refresh consumes the previous token and replaces its hash while keeping the session's original 24-hour or 30-day expiration.
+
+```json
+{
+  "_id": "session-uuid",
+  "userId": "usr-abc123",
+  "refreshTokenHash": "sha256-base64url-hash",
+  "rememberMe": true,
+  "expiresAt": "2026-12-29T09:00:00"
+}
+```
+
+---
+
 ### `roles`
 
 Seeded on startup. Defines the 10 engineering career tracks.

@@ -1,4 +1,42 @@
 const API_BASE = '/api';
+let refreshInFlight = null;
+
+async function fetchWithFallback(url, config) {
+  try {
+    return await fetch(url, config);
+  } catch (networkErr) {
+    if (url.startsWith('/api')) {
+      return fetch(`http://localhost:8080${url}`, config);
+    }
+    throw networkErr;
+  }
+}
+
+async function refreshAccessToken() {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const res = await fetchWithFallback(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) throw new Error('Session refresh failed.');
+      const data = await res.json();
+      if (!data.authToken) throw new Error('Session refresh returned no access token.');
+      try { localStorage.setItem('adaptiq_token', data.authToken); } catch { /* Ignore storage errors */ }
+      return data.authToken;
+    })().finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+function clearStoredAuth() {
+  try {
+    localStorage.removeItem('adaptiq_token');
+    localStorage.removeItem('adaptiq_user');
+    window.dispatchEvent(new CustomEvent('adaptiq:unauthorized'));
+  } catch { /* Ignore storage errors */ }
+}
 
 async function request(path, options = {}) {
   const url = `${API_BASE}${path}`;
@@ -10,6 +48,7 @@ async function request(path, options = {}) {
   }
 
   const config = {
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -19,27 +58,22 @@ async function request(path, options = {}) {
   };
 
   try {
-    let res;
-    try {
-      res = await fetch(url, config);
-    } catch (networkErr) {
-      // Resilient fallback: try direct localhost:8080 if dev proxy was not ready
-      if (url.startsWith('/api')) {
-        res = await fetch(`http://localhost:8080${url}`, config);
-      } else {
-        throw networkErr;
+    let res = await fetchWithFallback(url, config);
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      try {
+        const refreshedToken = await refreshAccessToken();
+        const retryConfig = {
+          ...config,
+          headers: { ...config.headers, Authorization: `Bearer ${refreshedToken}` },
+        };
+        res = await fetchWithFallback(url, retryConfig);
+      } catch {
+        clearStoredAuth();
+        throw new Error('Your session expired. Please sign in again.');
       }
     }
 
-    if (res.status === 401 && !path.startsWith('/auth/')) {
-      try {
-        localStorage.removeItem('adaptiq_token');
-        localStorage.removeItem('adaptiq_user');
-        window.dispatchEvent(new CustomEvent('adaptiq:unauthorized'));
-      } catch {
-        // Ignore storage errors
-      }
-    }
+    if (res.status === 401 && !path.startsWith('/auth/')) clearStoredAuth();
 
     if (!res.ok) {
       const errorBody = await res.text();
@@ -66,16 +100,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, displayName, uid }),
     }),
-  register: (displayName, email, password, roleId) =>
+  register: (displayName, email, password, roleId, rememberMe = false) =>
     request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ displayName, email, password, roleId }),
+      body: JSON.stringify({ displayName, email, password, roleId, rememberMe: String(rememberMe) }),
     }),
-  login: (email, password) =>
+  login: (email, password, rememberMe = false) =>
     request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, rememberMe: String(rememberMe) }),
     }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
 
   getUserProfile: (userId) =>
     request(`/users/profile?userId=${encodeURIComponent(userId)}`),

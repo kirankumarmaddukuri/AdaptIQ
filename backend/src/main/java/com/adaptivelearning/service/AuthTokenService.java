@@ -16,7 +16,7 @@ import java.util.Optional;
 public class AuthTokenService {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
-    private static final long TOKEN_TTL_SECONDS = 7L * 24L * 3600L; // 7 days
+    private static final long ACCESS_TOKEN_TTL_SECONDS = 15L * 60L;
 
     private final byte[] secretBytes;
 
@@ -31,13 +31,15 @@ public class AuthTokenService {
     }
 
     public String issueToken(String userId) {
-        long expiresAt = Instant.now().getEpochSecond() + TOKEN_TTL_SECONDS;
+        long expiresAt = Instant.now().getEpochSecond() + ACCESS_TOKEN_TTL_SECONDS;
         String payload = userId + "|" + expiresAt;
         String encodedPayload = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
         String signature = sign(encodedPayload);
         return encodedPayload + "." + signature;
     }
+
+    public long getAccessTokenTtlSeconds() { return ACCESS_TOKEN_TTL_SECONDS; }
 
     public Optional<String> verifyToken(String token) {
         if (token == null || token.isBlank()) {

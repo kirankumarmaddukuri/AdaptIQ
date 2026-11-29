@@ -188,6 +188,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    api.logout().catch(() => {});
     setCurrentUser(null);
     setActiveRole(null);
     setLastQuizResult(null);

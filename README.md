@@ -233,7 +233,7 @@ AdaptIQ/
 
 ## 🗄️ MongoDB Database Schema
 
-The application persists data into the **`adaptiq`** database across 9 collections:
+The application persists data into the **`adaptiq`** database across 10 collections:
 
 | Collection | Description | Primary Key | Key Attributes |
 |---|---|---|---|
@@ -243,6 +243,7 @@ The application persists data into the **`adaptiq`** database across 9 collectio
 | `learning_paths` | Generated curricula | `id` (String) | `userId`, `roleId`, `moduleIds`, `completedModuleIds` |
 | `modules` | Lesson content | `id` (String) | `title`, `competency`, `level`, `content`, `contentVersion` |
 | `module_chat_messages` | Per-user, per-module mentor conversations | `id` (String) | `userId`, `moduleId`, `role`, `content`, `timestamp` |
+| `auth_sessions` | Rotating refresh-token sessions | `id` (String) | `userId`, `refreshTokenHash`, `rememberMe`, `expiresAt` |
 | `quizzes` | Diagnostic assessments | `id` (String) | `roleId`, `userId`, `questions`, `difficulty` |
 | `quiz_results` | Submissions & metrics | `id` (String) | `userId`, `quizId`, `score`, `competencyScores` |
 | `progress_records` | Activity milestones | `id` (String) | `userId`, `moduleId`, `timestamp`, `scoreEarned` |
@@ -284,9 +285,10 @@ gemini.model=${GEMINI_MODEL:gemini-3.1-flash-lite}
 
 # Auth Token Secret
 auth.token.secret=${AUTH_TOKEN_SECRET:your_long_random_secret_here}
+auth.cookie.secure=${AUTH_COOKIE_SECURE:false}
 ```
 
-> **Note**: Supply `MONGODB_URI`, `GEMINI_API_KEY`, and `AUTH_TOKEN_SECRET` via `backend/.env` (see `backend/.env.example`) or environment variables without modifying source files.
+> **Note**: Supply `MONGODB_URI`, `GEMINI_API_KEY`, and `AUTH_TOKEN_SECRET` via `backend/.env` (see `backend/.env.example`) or environment variables without modifying source files. Set `AUTH_COOKIE_SECURE=true` when serving over HTTPS.
 
 ---
 
@@ -323,6 +325,8 @@ The Vite development server will start on: **`http://localhost:5173`**
 | `POST` | `/api/auth/register` | Register a new user profile with selected target career track |
 | `POST` | `/api/auth/login` | Authenticate existing user with email and password |
 | `POST` | `/api/auth/verify` | Verify current session / token |
+| `POST` | `/api/auth/refresh` | Rotate the HttpOnly refresh cookie and return a fresh 15-minute access token |
+| `POST` | `/api/auth/logout` | Revoke the current refresh session and clear its cookie |
 | `GET` | `/api/roles` | Retrieve all 10 available engineering career roles |
 | `GET` | `/api/roles/{roleId}` | Retrieve role details and associated competencies |
 | `POST` | `/api/assessment/generate` | Generate dynamic role-targeted diagnostic questions |
@@ -341,6 +345,8 @@ The Vite development server will start on: **`http://localhost:5173`**
 | `POST` | `/api/checkpoint/submit` | Submit checkpoint results to promote competency level |
 | `GET` | `/api/dashboard/{userId}` | Retrieve full dashboard data (radar metrics, streaks, history) |
 | `GET` | `/api/system/info` | Fetch backend health, version, and active AI model name |
+
+Access tokens expire after 15 minutes. The frontend refreshes once after a protected request returns `401` and retries the request. Refresh tokens are opaque, rotated on use, stored as hashes in `auth_sessions`, and sent in an HttpOnly cookie. **Remember me** sets a 30-day session; without it, the session expires after 24 hours. Both durations are maximum session lifetimes.
 
 ### Module chat request
 

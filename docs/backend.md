@@ -17,7 +17,8 @@ Register a new user account.
   "displayName": "Jane Doe",
   "email": "jane@example.com",
   "password": "secret123",
-  "roleId": "role-frontend-engineer"
+  "roleId": "role-frontend-engineer",
+  "rememberMe": "true"
 }
 ```
 
@@ -43,7 +44,7 @@ Authenticate with email and password.
 
 **Request Body:**
 ```json
-{ "email": "jane@example.com", "password": "secret123" }
+{ "email": "jane@example.com", "password": "secret123", "rememberMe": "true" }
 ```
 
 **Response `200 OK`:** Same as register response with updated fields.
@@ -54,12 +55,20 @@ Authenticate with email and password.
 ---
 
 ### POST `/api/auth/verify`
-Verify or create a user from a third-party auth token (e.g. Google OAuth).
+Verify a current bearer access token and issue a new access token and refresh session.
 
-**Request Body:**
+**Request Header:**
 ```json
-{ "email": "jane@example.com", "displayName": "Jane Doe", "uid": "google-uid-xxx" }
+{ "Authorization": "Bearer <accessToken>" }
 ```
+
+### POST `/api/auth/refresh`
+Rotates the HttpOnly `adaptiq_refresh` cookie and returns a fresh 15-minute access token. The frontend calls this after a protected request receives `401` and retries the original request once.
+
+### POST `/api/auth/logout`
+Revokes the current refresh session and clears the refresh cookie.
+
+Access tokens last 15 minutes. A refresh session lasts 24 hours by default or 30 days when `rememberMe` is enabled at login or registration. Refresh tokens are rotated and stored as hashes in the `auth_sessions` collection. Configure `AUTH_COOKIE_SECURE=true` when using HTTPS.
 
 ---
 

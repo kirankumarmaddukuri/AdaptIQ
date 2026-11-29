@@ -22,6 +22,7 @@ export default function Login({ initialMode = 'login', authNotice = '', preselec
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [roleId, setRoleId] = useState(preselectedRoleId || 'role-frontend-engineer');
+  const [rememberMe, setRememberMe] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
 
@@ -191,8 +192,8 @@ export default function Login({ initialMode = 'login', authNotice = '', preselec
 
     try {
       const user = mode === 'register'
-        ? await api.register(displayName.trim(), email.trim(), password, roleId)
-        : await api.login(email.trim(), password);
+        ? await api.register(displayName.trim(), email.trim(), password, roleId, rememberMe)
+        : await api.login(email.trim(), password, rememberMe);
 
       onLoginSuccess(user);
     } catch (err) {
@@ -423,6 +424,11 @@ export default function Login({ initialMode = 'login', authNotice = '', preselec
               </div>
             )}
           </div>
+
+          <label htmlFor="remember-me" style={{ display: 'flex', alignItems: 'center', gap: '9px', margin: '2px 0 18px', color: 'var(--text-secondary)', fontSize: '.86rem', cursor: 'pointer' }}>
+            <input id="remember-me" type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} style={{ accentColor: '#a855f7', width: '16px', height: '16px' }} />
+            Remember me <span style={{ color: 'var(--text-muted)', fontSize: '.78rem' }}>(30-day session; otherwise 24 hours)</span>
+          </label>
 
           {/* Choose Role Track (Sign Up only) */}
           {mode === 'register' && (
