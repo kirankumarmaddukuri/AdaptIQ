@@ -1,7 +1,8 @@
 import React from 'react';
 
-export default function RadarChart({ scores = {}, size = 320 }) {
-  const entries = Object.entries(scores);
+export default function RadarChart({ scores = {}, baselineScores = {}, size = 320 }) {
+  const competencyNames = [...new Set([...Object.keys(scores), ...Object.keys(baselineScores)])];
+  const entries = competencyNames.map(name => [name, scores[name] ?? 0]);
   if (entries.length === 0) {
     return (
       <div style={{
@@ -38,6 +39,12 @@ export default function RadarChart({ scores = {}, size = 320 }) {
     const { x, y } = getCoordinates(Math.max(10, Math.min(100, score)), idx);
     return `${x},${y}`;
   }).join(' ');
+  const baselinePolygonPoints = entries.map(([name], idx) => {
+    const score = baselineScores[name] ?? 0;
+    const { x, y } = getCoordinates(Math.max(10, Math.min(100, score)), idx);
+    return `${x},${y}`;
+  }).join(' ');
+  const hasBaseline = Object.keys(baselineScores).length > 0;
 
   return (
     <div style={{ position: 'relative', width: size, height: size, margin: '0 auto' }}>
@@ -120,7 +127,24 @@ export default function RadarChart({ scores = {}, size = 320 }) {
           );
         })}
 
-        {/* User Data Polygon */}
+        {hasBaseline && (
+          <>
+            <polygon
+              points={baselinePolygonPoints}
+              fill="rgba(34, 211, 238, 0.08)"
+              stroke="#22d3ee"
+              strokeWidth="2"
+              strokeDasharray="6 4"
+            />
+            {entries.map(([name], idx) => {
+              if (baselineScores[name] === undefined) return null;
+              const { x, y } = getCoordinates(Math.max(10, Math.min(100, baselineScores[name])), idx);
+              return <circle key={`baseline-${name}`} cx={x} cy={y} r="3.5" fill="#22d3ee" stroke="#0f172a" strokeWidth="1.5" />;
+            })}
+          </>
+        )}
+
+        {/* Current competency profile */}
         <polygon
           points={polygonPoints}
           fill="url(#radarFill)"

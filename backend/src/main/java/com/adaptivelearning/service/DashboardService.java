@@ -81,6 +81,7 @@ public class DashboardService {
 
         stats.setCompetencyRadarScores(radarScores);
         stats.setCompetencyLevels(compLevels);
+        stats.setBaselineCompetencyScores(getBaselineScores(user, activeRoleId));
 
         // Active learning path metrics
         LearningPath activePath = activeRoleId != null
@@ -125,6 +126,36 @@ public class DashboardService {
         stats.setLearningStreakDays(calculateLearningStreak(user, history));
 
         return stats;
+    }
+
+    private Map<String, Integer> getBaselineScores(User user, String roleId) {
+        if (user.getAssessmentHistory() == null) return Map.of();
+        return user.getAssessmentHistory().stream()
+                .filter(item -> Objects.equals(roleId, item.getRoleId()))
+                .min(Comparator.comparing(
+                        User.AssessmentHistoryItem::getTakenAt,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(this::scoresFromAssessment)
+                .orElse(Map.of());
+    }
+
+    private Map<String, Integer> scoresFromAssessment(User.AssessmentHistoryItem assessment) {
+        if (assessment.getCompetencyScores() != null && !assessment.getCompetencyScores().isEmpty()) {
+            return new HashMap<>(assessment.getCompetencyScores());
+        }
+        Map<String, int[]> counts = new HashMap<>();
+        if (assessment.getQuestionReviews() != null) {
+            for (QuizResult.QuestionReview review : assessment.getQuestionReviews()) {
+                if (review.getCompetency() == null) continue;
+                int[] count = counts.computeIfAbsent(review.getCompetency(), ignored -> new int[2]);
+                count[1]++;
+                if (review.isCorrect()) count[0]++;
+            }
+        }
+        Map<String, Integer> scores = new HashMap<>();
+        counts.forEach((competency, count) -> scores.put(competency,
+                (int) Math.round(100.0 * count[0] / count[1])));
+        return scores;
     }
 
     private List<DashboardStats.RoleTrackSummary> buildRoleTracks(User user, List<LearningPath> allPaths) {

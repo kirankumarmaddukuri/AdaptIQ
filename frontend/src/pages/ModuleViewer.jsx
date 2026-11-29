@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, ArrowLeft, Clock, Sparkles, Check, X, HelpCircle, Loader2, Lock, RotateCcw, MessageCircle, Send } from 'lucide-react';
+import { CheckCircle, ArrowLeft, Clock, Sparkles, Check, X, HelpCircle, Loader2, Lock, RotateCcw, MessageCircle, Send, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 
 export default function ModuleViewer({ moduleId, currentUser, modelName, onBack, onModuleCompleted }) {
@@ -15,6 +15,8 @@ export default function ModuleViewer({ moduleId, currentUser, modelName, onBack,
   const [chatLoading, setChatLoading] = useState(false);
   const [chatSending, setChatSending] = useState(false);
   const [chatError, setChatError] = useState('');
+  const [regenerating, setRegenerating] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState('');
 
   useEffect(() => {
     async function loadModule() {
@@ -83,6 +85,23 @@ export default function ModuleViewer({ moduleId, currentUser, modelName, onBack,
     setExerciseChecked(false);
     setSelectedExerciseOpt(null);
     setErrorMessage(null);
+  };
+
+  const handleRegenerateContent = async () => {
+    setRegenerating(true);
+    setErrorMessage(null);
+    setRefreshNotice('');
+    try {
+      const updatedModule = await api.regenerateModule(moduleId);
+      setModule(updatedModule);
+      setSelectedExerciseOpt(null);
+      setExerciseChecked(false);
+      setRefreshNotice(`Fresh explanation generated (version ${updatedModule.contentVersion}).`);
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not regenerate this explanation. Please try again.');
+    } finally {
+      setRegenerating(false);
+    }
   };
 
   const exercise = module?.exercise;
@@ -177,9 +196,14 @@ export default function ModuleViewer({ moduleId, currentUser, modelName, onBack,
         border: '1px solid var(--border-glow)',
         marginBottom: '32px'
       }}>
-        <h1 style={{ fontSize: '1.9rem', fontWeight: 800, color: '#fff', marginBottom: '16px', lineHeight: 1.3 }}>
-          {module?.title}
-        </h1>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
+          <h1 style={{ fontSize: '1.9rem', fontWeight: 800, color: '#fff', margin: 0, lineHeight: 1.3, flex: 1 }}>{module?.title}</h1>
+          <button type="button" onClick={handleRegenerateContent} disabled={regenerating} className="btn btn-secondary" style={{ padding: '9px 13px', fontSize: '.82rem', whiteSpace: 'nowrap', opacity: regenerating ? .65 : 1 }}>
+            <RefreshCw size={15} className={regenerating ? 'animate-spin' : ''} />
+            {regenerating ? 'Refreshing…' : 'Regenerate Explanation'}
+          </button>
+        </div>
+        {refreshNotice && <p role="status" style={{ color: '#6ee7b7', fontSize: '.82rem', margin: '-6px 0 18px' }}>{refreshNotice}</p>}
 
         {/* Learning Objectives Pill List */}
         {module?.learningObjectives && (

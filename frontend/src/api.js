@@ -131,6 +131,9 @@ export const api = {
   getModule: (moduleId) =>
     request(`/modules/${encodeURIComponent(moduleId)}`),
 
+  regenerateModule: (moduleId) =>
+    request(`/modules/${encodeURIComponent(moduleId)}/regenerate`, { method: 'POST' }),
+
   getModuleChat: (moduleId) =>
     request(`/modules/${encodeURIComponent(moduleId)}/chat`),
 

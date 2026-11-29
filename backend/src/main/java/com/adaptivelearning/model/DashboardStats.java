@@ -18,6 +18,7 @@ public class DashboardStats {
     private int learningStreakDays;
     private int skillPoints;
     private Map<String, Integer> competencyRadarScores = new HashMap<>(); // Competency -> 0-100
+    private Map<String, Integer> baselineCompetencyScores = new HashMap<>(); // First assessment scores for active role
     private Map<String, String> competencyLevels = new HashMap<>(); // Competency -> Level
     private List<LearningModule> upcomingModules = new ArrayList<>();
     private List<ProgressRecord> recentActivity = new ArrayList<>();
@@ -94,6 +95,9 @@ public class DashboardStats {
 
     public Map<String, Integer> getCompetencyRadarScores() { return competencyRadarScores; }
     public void setCompetencyRadarScores(Map<String, Integer> competencyRadarScores) { this.competencyRadarScores = competencyRadarScores; }
+
+    public Map<String, Integer> getBaselineCompetencyScores() { return baselineCompetencyScores; }
+    public void setBaselineCompetencyScores(Map<String, Integer> baselineCompetencyScores) { this.baselineCompetencyScores = baselineCompetencyScores; }
 
     public Map<String, String> getCompetencyLevels() { return competencyLevels; }
     public void setCompetencyLevels(Map<String, String> competencyLevels) { this.competencyLevels = competencyLevels; }

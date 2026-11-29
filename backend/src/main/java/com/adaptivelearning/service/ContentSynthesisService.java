@@ -35,7 +35,7 @@ public class ContentSynthesisService {
         }
 
         // If content already generated and cached in dataStore, return immediately
-        if (module.getContentVersion() == CONTENT_VERSION
+        if (module.getContentVersion() >= CONTENT_VERSION
             && module.getContent() != null && !module.getContent().isBlank() && module.getExercise() != null) {
             return module;
         }
@@ -51,7 +51,32 @@ public class ContentSynthesisService {
         return module;
     }
 
-    private void synthesizeWithAI(LearningModule module) {
+    public LearningModule regenerateModuleContent(String moduleId) {
+        LearningModule module = dataStore.getModule(moduleId);
+        if (module == null) {
+            throw new IllegalArgumentException("Module not found: " + moduleId);
+        }
+
+        int previousVersion = module.getContentVersion();
+        String previousContent = module.getContent();
+        LearningModule.Exercise previousExercise = module.getExercise();
+        boolean generated = synthesizeWithAI(module, "Regenerate this lesson with a fresh explanation style. Lead with a memorable real-world analogy and a concrete example, and avoid repeating the previous wording. Keep it accurate and matched to the learner's competency level.");
+        if (!generated) {
+            module.setContent(previousContent);
+            module.setExercise(previousExercise);
+            module.setContentVersion(previousVersion);
+            throw new IllegalStateException("Gemini could not regenerate this explanation. Please try again.");
+        }
+        module.setContentVersion(Math.max(previousVersion, CONTENT_VERSION) + 1);
+        dataStore.saveModule(module);
+        return module;
+    }
+
+    private boolean synthesizeWithAI(LearningModule module) {
+        return synthesizeWithAI(module, "");
+    }
+
+    private boolean synthesizeWithAI(LearningModule module, String additionalStyleInstructions) {
         String level = (module.getLevel() != null) ? module.getLevel() : "NOVICE";
         String competency = module.getCompetency();
         String title = module.getTitle();
@@ -121,6 +146,8 @@ public class ContentSynthesisService {
             %s
             
             %s
+
+            Additional style instructions: %s
             
             Format your response strictly as JSON with this structure:
             {
@@ -133,7 +160,7 @@ public class ContentSynthesisService {
               }
             }
             Return only valid JSON.
-            """, title, competency, level, module.getLearningObjectives(), levelInstructions, sectionRequirements, level, contentLength, sectionRequirements, level);
+            """, title, competency, level, module.getLearningObjectives(), levelInstructions, sectionRequirements, additionalStyleInstructions, level, contentLength, sectionRequirements, level);
 
         String systemInstruction = String.format(
             "You are a Principal Engineering Educator. You strictly calibrate content depth, pedagogical style, and technical vocabulary to match the '%s' skill level. Output strict JSON only.",
@@ -149,12 +176,7 @@ public class ContentSynthesisService {
                 String content = root.path("content").asText();
                 JsonNode exNode = root.path("exercise");
 
-                if (!content.isBlank()) {
-                    module.setContent(content);
-                    module.setContentVersion(CONTENT_VERSION);
-                }
-
-                if (!exNode.isMissingNode()) {
+                if (!content.isBlank() && !exNode.isMissingNode()) {
                     String q = exNode.path("question").asText();
                     int correctIdx = exNode.path("correctOptionIndex").asInt(0);
                     String explanation = exNode.path("explanation").asText();
@@ -165,8 +187,10 @@ public class ContentSynthesisService {
                         options = objectMapper.convertValue(optsNode, List.class);
                     }
 
+                    module.setContent(content);
                     module.setExercise(new Exercise(q, options, correctIdx, explanation));
-                    return;
+                    module.setContentVersion(CONTENT_VERSION);
+                    return true;
                 }
             } catch (Exception e) {
                 logger.warn("Could not parse synthesized content JSON: {}", e.getMessage());
@@ -174,6 +198,7 @@ public class ContentSynthesisService {
         }
 
         generateFallbackContent(module);
+        return false;
     }
 
     private void generateFallbackContent(LearningModule module) {

@@ -124,6 +124,7 @@ public class EvaluationService {
             historyItem.setRoleId(quiz.getRoleId());
             historyItem.setTotalQuestions(result.getTotalQuestions());
             historyItem.setCorrectAnswers(result.getCorrectAnswers());
+            historyItem.setCompetencyScores(new HashMap<>(scoreByComp));
             historyItem.setQuestionReviews(result.getQuestionReviews());
             user.getAssessmentHistory().add(historyItem);
             dataStore.saveUser(user);

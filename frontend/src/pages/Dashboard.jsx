@@ -262,9 +262,15 @@ export default function Dashboard({ currentUser, onNavigate, onTriggerCheckpoint
           justifyContent: 'center'
         }}>
           <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', marginBottom: '16px' }}>
-            Competency Skill Matrix
+            Skill Growth Radar
           </div>
-          <RadarChart scores={stats?.competencyRadarScores} size={300} />
+          <RadarChart scores={stats?.competencyRadarScores} baselineScores={stats?.baselineCompetencyScores} size={300} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '14px', marginTop: '12px', fontSize: '.76rem', color: 'var(--text-secondary)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><span style={{ width: '16px', height: '3px', background: '#a855f7', borderRadius: '2px' }} />Current profile</span>
+            {Object.keys(stats?.baselineCompetencyScores || {}).length > 0 ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><span style={{ width: '16px', height: '3px', background: 'repeating-linear-gradient(90deg, #22d3ee 0 5px, transparent 5px 8px)' }} />First assessment</span>
+            ) : <span>First assessment baseline appears after your next diagnostic.</span>}
+          </div>
           <div style={{ marginTop: '16px', fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center' }}>
             Benchmark rings: Novice (33%) • Intermediate (66%) • Expert (100%)
           </div>

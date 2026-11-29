@@ -59,6 +59,21 @@ public class ModuleController {
         }
     }
 
+    @PostMapping("/{moduleId}/regenerate")
+    public ResponseEntity<?> regenerateModule(@PathVariable String moduleId, HttpServletRequest httpRequest) {
+        String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);
+        if (!userOwnsModule(authUserId, moduleId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Access denied."));
+        }
+        try {
+            return ResponseEntity.ok(contentSynthesisService.regenerateModuleContent(moduleId));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("message", e.getMessage()));
+        }
+    }
+
     @GetMapping("/{moduleId}/chat")
     public ResponseEntity<?> getChatHistory(@PathVariable String moduleId, HttpServletRequest httpRequest) {
         String authUserId = (String) httpRequest.getAttribute(AuthInterceptor.AUTH_USER_ID_ATTR);

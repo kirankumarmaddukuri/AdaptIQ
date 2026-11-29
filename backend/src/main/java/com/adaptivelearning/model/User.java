@@ -90,6 +90,7 @@ public class User {
         private String resultLevel;
         private int totalQuestions;
         private int correctAnswers;
+        private Map<String, Integer> competencyScores = new HashMap<>();
         private List<QuizResult.QuestionReview> questionReviews = new ArrayList<>();
         private LocalDateTime takenAt = LocalDateTime.now();
 
@@ -116,6 +117,8 @@ public class User {
         public void setTotalQuestions(int totalQuestions) { this.totalQuestions = totalQuestions; }
         public int getCorrectAnswers() { return correctAnswers; }
         public void setCorrectAnswers(int correctAnswers) { this.correctAnswers = correctAnswers; }
+        public Map<String, Integer> getCompetencyScores() { return competencyScores; }
+        public void setCompetencyScores(Map<String, Integer> competencyScores) { this.competencyScores = competencyScores; }
         public List<QuizResult.QuestionReview> getQuestionReviews() { return questionReviews; }
         public void setQuestionReviews(List<QuizResult.QuestionReview> questionReviews) { this.questionReviews = questionReviews; }
         public LocalDateTime getTakenAt() { return takenAt; }

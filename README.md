@@ -46,6 +46,10 @@ Pre-configured with industry-standard competency graphs, technical benchmarks, a
 - Chat history is scoped to the signed-in learner and module and is stored in MongoDB.
 - Chat requests are handled by the backend; Gemini credentials are never sent to the browser.
 
+### 🔄 Refreshable Lessons & Skill Growth Radar
+- Regenerate a module explanation with a fresh real-world analogy and example; each refresh increments the module's `contentVersion`.
+- Compare current competency scores on the dashboard with the first assessment baseline for the selected career track.
+
 ### 🏆 Interactive Skill Checkpoints
 - Real-time diagnostic promotion challenges.
 - Score 80%+ on targeted technical challenges to dynamically advance competencies and update radar charts.
@@ -329,6 +333,7 @@ The Vite development server will start on: **`http://localhost:5173`**
 | `GET` | `/api/learning-path/{userId}/all` | Retrieve all saved role learning paths for the specified user |
 | `POST` | `/api/users/{userId}/switch-role` | Switch active career track and restore its saved competencies & curriculum |
 | `GET` | `/api/modules/{moduleId}` | Fetch synthesized lesson content and exercises for a module |
+| `POST` | `/api/modules/{moduleId}/regenerate` | Generate a fresh lesson explanation and increment its content version |
 | `GET` | `/api/modules/{moduleId}/chat` | Retrieve the signed-in learner's chat history for a module |
 | `POST` | `/api/modules/{moduleId}/chat` | Ask the AI mentor about the module; stores the learner message and mentor reply |
 | `POST` | `/api/modules/{moduleId}/complete` | Mark a module as completed and update progress |
@@ -371,6 +376,8 @@ The response contains the conversation, including the saved user and assistant m
 ```
 
 `GET /api/modules/{moduleId}/chat` returns the message array directly. Chat history is persisted in the `module_chat_messages` MongoDB collection.
+
+The dashboard response includes `baselineCompetencyScores` for the first assessment on the selected role track, alongside `competencyRadarScores` for the current profile.
 
 ---
 
