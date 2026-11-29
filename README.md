@@ -99,6 +99,8 @@ graph TD
         ModCtrl["ModuleController"]
         DashCtrl["DashboardController"]
         CheckCtrl["CheckpointController"]
+        UserCtrl["UserController"]
+        AuthInterceptor["AuthInterceptor"]
 
         AI_GW["🤖 AIGatewayService\ngemini-3.1-flash-lite"]
         AssessSvc["AssessmentService"]
@@ -106,6 +108,7 @@ graph TD
         ContentSvc["ContentSynthesisService"]
         ChatSvc["ModuleChatService"]
         EvalSvc["EvaluationService"]
+        AuthSvc["AuthSessionService + AuthTokenService"]
         DataStore["🗄️  DataStore Coordinator\n(Write-through Cache)"]
     end
 
@@ -127,6 +130,8 @@ graph TD
     Frontend -->|"REST /api"| Backend
 
     AuthCtrl --> DataStore
+    AuthCtrl --> AuthSvc
+    UserCtrl --> DataStore
     RoleCtrl --> DataStore
     AssessCtrl --> AssessSvc
     PathCtrl --> CurriculumSvc
@@ -141,6 +146,8 @@ graph TD
     ContentSvc --> AI_GW
     ChatSvc --> AI_GW
     ChatSvc --> ChatRepo["ChatMessageRepository"]
+    AuthSvc --> AuthRepo["AuthSessionRepository"]
+    AuthRepo -->|"Spring Data MongoDB"| Atlas
 
     AI_GW -->|"Prompt Engineering"| Gemini
     DataStore -->|"Spring Data MongoDB"| Atlas
@@ -161,77 +168,95 @@ graph TD
 ---
 
 ## 📂 Project Structure
-
 ```text
 AdaptIQ/
-├── backend/
-│   ├── pom.xml                                   # Spring Boot dependencies & Maven build
-│   ├── src/main/java/com/adaptivelearning/
-│   │   ├── AdaptiveLearningApplication.java      # Application bootstrap entry point
-│   │   ├── config/
-│   │   │   └── WebConfig.java                    # Global CORS & reverse proxy filter
-│   │   ├── controller/                           # REST API Controllers
-│   │   │   ├── AuthController.java               # Register, login, session verify
-│   │   │   ├── RoleController.java               # Roles & competencies catalog
-│   │   │   ├── AssessmentController.java         # AI Quiz generation & submission
-│   │   │   ├── LearningPathController.java       # Adaptive roadmap synthesis
-│   │   │   ├── ModuleController.java             # Module reader & completion
-│   │   │   ├── DashboardController.java          # Analytics, radar, streak logs
-│   │   │   ├── SystemController.java             # Health & AI metadata
-│   │   │   └── GlobalExceptionHandler.java       # 404 & route error handling
-│   │   ├── model/                                # MongoDB Document Entities (@Document, @Id)
-│   │   │   ├── User.java                         # User entity & credentials
-│   │   │   ├── Role.java                         # Engineering career tracks
-│   │   │   ├── Competency.java                   # Skills & benchmarks
-│   │   │   ├── LearningPath.java                 # Personalized roadmaps
-│   │   │   ├── LearningModule.java               # Modular lessons
-│   │   │   ├── Quiz.java                         # Assessment questions & options
-│   │   │   ├── QuizResult.java                   # User scores & answer history
-│   │   │   └── ProgressRecord.java               # Historical progress timeline
-│   │   ├── repository/                           # Spring Data MongoDB Repositories
-│   │   │   ├── UserRepository.java
-│   │   │   ├── RoleRepository.java
-│   │   │   ├── CompetencyRepository.java
-│   │   │   ├── LearningPathRepository.java
-│   │   │   ├── ModuleRepository.java
-│   │   │   ├── QuizRepository.java
-│   │   │   ├── QuizResultRepository.java
-│   │   │   ├── ProgressRecordRepository.java
-│   │   │   └── DataStore.java                    # Persistence & caching coordinator
-│   │   └── service/                              # Core Domain Services
-│   │       ├── GeminiService.java                # Google Gemini API integration
-│   │       ├── AssessmentService.java            # Diagnostic scoring & checkpoints
-│   │       ├── LearningPathService.java          # Adaptive path generation
-│   │       └── ContentSynthesisService.java      # Level-aware content synthesis
-│   └── src/main/resources/
-│       └── application.properties                # MongoDB Atlas URI & AI configs
-│
-├── frontend/
-│   ├── index.html                                # Web app entry & fonts
-│   ├── vite.config.js                            # Vite proxy configuration
-│   ├── package.json                              # UI dependencies & scripts
-│   └── src/
-│       ├── App.jsx                               # Master app router & state coordinator
-│       ├── main.jsx                              # React DOM mount point
-│       ├── index.css                             # Global design system & tokens
-│       ├── api.js                                # Frontend API client
-│       ├── components/
-│       │   ├── AeroShards.jsx                    # 3D interactive gem shader background
-│       │   ├── AeroShards.css                    # WebGL canvas styling
-│       │   ├── Navbar.jsx                        # Glassmorphic top navigation bar
-│       │   ├── CheckpointModal.jsx               # Skill promotion challenge modal
-│       │   └── NotFound.jsx                      # 404 error page with smart suggestions
-│       └── pages/
-│           ├── Login.jsx                         # Auth portal with live validations
-│           ├── RoleSelection.jsx                 # Career path explorer & selection
-│           ├── QuizView.jsx                      # Diagnostic test interface
-│           ├── AssessmentResult.jsx              # Score breakdowns & radar chart
-│           ├── LearningPath.jsx                  # Visual roadmap & module milestones
-│           ├── ModuleViewer.jsx                  # Interactive lesson reader & quizzes
-│           └── Dashboard.jsx                     # Progress analytics, streak & stats
-└── README.md
+|-- backend/
+|   |-- pom.xml
+|   |-- src/main/java/com/adaptivelearning/
+|   |   |-- AdaptiveLearningApplication.java
+|   |   |-- config/
+|   |   |   |-- AuthInterceptor.java
+|   |   |   `-- WebConfig.java
+|   |   |-- controller/
+|   |   |   |-- ApiFallbackController.java
+|   |   |   |-- AssessmentController.java
+|   |   |   |-- AuthController.java
+|   |   |   |-- CheckpointController.java
+|   |   |   |-- DashboardController.java
+|   |   |   |-- LearningPathController.java
+|   |   |   |-- ModuleController.java
+|   |   |   |-- RoleController.java
+|   |   |   |-- SystemController.java
+|   |   |   `-- UserController.java
+|   |   |-- model/
+|   |   |   |-- AuthSession.java
+|   |   |   |-- ChatMessage.java
+|   |   |   |-- Competency.java
+|   |   |   |-- DashboardStats.java
+|   |   |   |-- LearningModule.java
+|   |   |   |-- LearningPath.java
+|   |   |   |-- ProgressRecord.java
+|   |   |   |-- Question.java
+|   |   |   |-- Quiz.java
+|   |   |   |-- QuizResult.java
+|   |   |   |-- QuizSubmission.java
+|   |   |   |-- Role.java
+|   |   |   `-- User.java
+|   |   |-- repository/
+|   |   |   |-- AuthSessionRepository.java
+|   |   |   |-- ChatMessageRepository.java
+|   |   |   |-- CompetencyRepository.java
+|   |   |   |-- DataStore.java
+|   |   |   |-- LearningPathRepository.java
+|   |   |   |-- ModuleRepository.java
+|   |   |   |-- ProgressRecordRepository.java
+|   |   |   |-- QuizRepository.java
+|   |   |   |-- QuizResultRepository.java
+|   |   |   |-- RoleRepository.java
+|   |   |   `-- UserRepository.java
+|   |   |-- service/
+|   |   |   |-- ai/AIGatewayService.java
+|   |   |   |-- AssessmentService.java
+|   |   |   |-- AuthSessionService.java
+|   |   |   |-- AuthTokenService.java
+|   |   |   |-- CheckpointService.java
+|   |   |   |-- ContentSynthesisService.java
+|   |   |   |-- CurriculumService.java
+|   |   |   |-- DashboardService.java
+|   |   |   |-- EvaluationService.java
+|   |   |   |-- ModuleChatService.java
+|   |   |   |-- ProgressService.java
+|   |   |   `-- RoleService.java
+|   |   `-- src/main/resources/application.properties
+|   |-- .env.example
+|   `-- mvnw / mvnw.cmd
+|-- frontend/
+|   |-- index.html
+|   |-- package.json
+|   |-- vite.config.js
+|   `-- src/
+|       |-- api.js
+|       |-- App.jsx / App.css
+|       |-- main.jsx
+|       |-- index.css
+|       |-- assets/ (hero.png, react.svg, vite.svg)
+|       |-- components/
+|       |   |-- AeroShards.jsx / AeroShards.css
+|       |   |-- CheckpointModal.jsx
+|       |   |-- Navbar.jsx
+|       |   |-- NotFound.jsx
+|       |   `-- RadarChart.jsx
+|       `-- pages/
+|           |-- AssessmentResult.jsx
+|           |-- Dashboard.jsx
+|           |-- LandingPage.jsx
+|           |-- LearningPath.jsx
+|           |-- Login.jsx
+|           |-- ModuleViewer.jsx
+|           |-- QuizView.jsx
+|           `-- RoleSelection.jsx
+`-- README.md
 ```
-
 ---
 
 ## 🗄️ MongoDB Database Schema
